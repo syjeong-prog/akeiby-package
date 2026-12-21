@@ -206,7 +206,7 @@ table.roles select{padding:4px 6px;font-size:12px}
 <table class="hpt"><tr><td>끌기 / 방향키</td><td>옮기기 (⇧ 5mm씩) · ⌥ 누르고 끌면 자석 끔</td></tr><tr><td>빈 곳 끌기 · ⇧클릭</td><td>여러 개 고르기</td></tr><tr><td>오른쪽 아래 점</td><td>크기 바꾸기 (여러 개면 같이)</td></tr><tr><td>글자 더블클릭</td><td>그 자리에서 고치기 (⌘Enter 적용, Esc 취소)</td></tr><tr><td>⌘Z / ⇧⌘Z</td><td>되돌리기 / 다시 실행</td></tr><tr><td>⌘C · ⌘V · ⌘D</td><td>복사 · 붙여넣기 · 복제</td></tr><tr><td>⌘G / ⇧⌘G</td><td>그룹 묶기 / 풀기 (⌥클릭으로 그룹 안 하나만)</td></tr><tr><td>⌘B</td><td>굵게</td></tr><tr><td>⌘A · Delete</td><td>모두 선택 · 지우기</td></tr><tr><td>스페이스 + 끌기 · 휠</td><td>화면 이동 · 확대</td></tr><tr><td>?</td><td>이 도움말</td></tr></table>
 <p class="note">안전 영역(하늘색 점선)은 상자 크기에 비례해요. 저장하기 전에 ‘검수’로 빠진 것이 없는지 확인하세요.</p></div></div>
 <div id="pf"><div class="pfh"><b>인쇄 전 검수</b><button id="pfClose" aria-label="닫기">×</button></div><div id="pfList"></div><p class="note">항목을 누르면 해당 요소가 선택돼요.</p></div>
-<div id="v3d"><div class="v3box"><div class="v3head"><b>3D 미리보기</b><span class="note">끌어서 돌려 보세요</span><button class="btn alt" data-v3="-32,18">기본</button><button class="btn alt" data-v3="0,0">정면</button><button class="btn alt" data-v3="180,0">뒷면</button><button class="btn alt" data-v3="-32,60">위에서</button><button class="btn alt" id="v3Bg">배경</button><button class="btn" id="v3Save">PNG 저장</button><button class="btn alt" id="v3Close">닫기</button></div><canvas id="v3c" width="1200" height="900"></canvas></div></div>
+<div id="v3d"><div class="v3box"><div class="v3head"><b>3D 미리보기</b><span class="note">끌어서 돌려 보세요</span><button class="btn alt" data-v3="-32,18">기본</button><button class="btn alt" data-v3="0,0">정면</button><button class="btn alt" data-v3="180,0">뒷면</button><button class="btn alt" data-v3="-32,60">위에서</button><button class="btn alt" id="v3Mock">목업 (2개)</button><button class="btn alt" id="v3Bg">배경</button><button class="btn" id="v3Save">PNG 저장</button><button class="btn alt" id="v3Close">닫기</button></div><canvas id="v3c" width="1200" height="900"></canvas></div></div>
 <div id="dlg"><div><p id="dlgMsg"></p><div class="row"><button class="btn alt" id="dlgNo">취소</button><button class="btn" id="dlgYes">진행</button></div></div></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -674,16 +674,23 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
   }
 
   /* ---------------- flow (back copy) ---------------- */
+  // **강조** → 굵게
+  function emph(t, base) {
+    const out = []; const re = /\*\*(.+?)\*\*/g; let i = 0, m;
+    while ((m = re.exec(t))) { if (m.index > i) out.push({ t: t.slice(i, m.index), font: base }); out.push({ t: m[1], font: 'pt-b' }); i = m.index + m[0].length; }
+    if (i < t.length) out.push({ t: t.slice(i), font: base });
+    return out.length ? out : [{ t: '', font: base }];
+  }
   function flowBlocks(markup) {
     const B = [];
     for (const raw of markup.replace(/([.)다요!?])\s+(?=\d{1,2}\.\s)/g, '$1\n').split('\n')) {
       const l = raw.trim();
       if (!l) { B.push({ kind: 'gap' }); continue; }
       let m;
-      if ((m = /^##\s*(.*)$/.exec(l))) B.push({ kind: 'head', runs: [{ t: m[1], font: 'pt-b' }] });
-      else if ((m = /^(\[[^\]]+\])\s*(.*)$/.exec(l))) B.push({ kind: 'kv', runs: [{ t: m[1] + ' ', font: 'pt-b' }, { t: m[2], font: 'pt-r' }] });
-      else if ((m = /^(\d+\.|[-•·※●])\s*(.*)$/.exec(l))) B.push({ kind: 'item', mark: m[1], runs: [{ t: m[1] + ' ' + m[2], font: 'pt-r' }] });
-      else B.push({ kind: 'para', runs: [{ t: l, font: 'pt-r' }] });
+      if ((m = /^##\s*(.*)$/.exec(l))) B.push({ kind: 'head', runs: [{ t: m[1].replace(/\*\*/g, ''), font: 'pt-b' }] });
+      else if ((m = /^(\[[^\]]+\])\s*(.*)$/.exec(l))) B.push({ kind: 'kv', runs: [{ t: m[1] + ' ', font: 'pt-b' }, ...emph(m[2], 'pt-r')] });
+      else if ((m = /^(\d+\.|[-•·※●])\s*(.*)$/.exec(l))) B.push({ kind: 'item', mark: m[1], runs: emph(m[1] + ' ' + m[2], 'pt-r') });
+      else B.push({ kind: 'para', runs: emph(l, 'pt-r') });
     }
     return B;
   }
@@ -2048,7 +2055,7 @@ const V3BG = [['#efb08f', '#f6d2bc'], ['#e9e9ec', '#ffffff'], ['#2a2f45', '#4b51
 async function open3D() {
   if (!S.g || !S.els.length) return toast('칼선을 넣고 자동 배치를 먼저 해 주세요');
   toast('3D 미리보기 준비 중…', 2000);
-  const R = await rasterArt(10), a = S.a, col = r => a.cols.find(c => c.role === r);
+  const bb = S.a.bbox, R = await rasterArt(Math.min(14, 6000 / Math.max(bb.x1 - bb.x0, bb.y1 - bb.y0))), a = S.a, col = r => a.cols.find(c => c.role === r);
   const crop = (x0, y0, x1, y1) => { const cv2 = document.createElement('canvas'); cv2.width = Math.max(2, Math.round((x1 - x0) * R.k)); cv2.height = Math.max(2, Math.round((y1 - y0) * R.k)); cv2.getContext('2d').drawImage(R.c, (x0 - R.ox) * R.k, (y0 - R.oy) * R.k, (x1 - x0) * R.k, (y1 - y0) * R.k, 0, 0, cv2.width, cv2.height); return cv2; };
   const F = col('front'), K = col('back'), Lc = col('left'), Rc = col('right');
   if (!F || !K || !Lc || !Rc) return toast('앞면·뒷면·양 옆면이 모두 있어야 3D로 볼 수 있어요');
@@ -2069,42 +2076,68 @@ function faces3D() {
   f.push(['top', ...(TOP[V3.lidOn] || TOP.front)]); f.push(['bottom', ...(BOT[V3.botOn] || BOT.front)]);
   return f;
 }
-function draw3D() {
-  const cv3 = $('v3c'), x = cv3.getContext('2d'), Wc = cv3.width, Hc = cv3.height, { W, D, H } = V3.dim;
-  const g = x.createLinearGradient(0, 0, 0, Hc), bg = V3BG[V3.bg]; g.addColorStop(0, bg[1]); g.addColorStop(1, bg[0]);
-  x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = g; x.fillRect(0, 0, Wc, Hc);
-  const cy = Math.cos(V3.yaw * Math.PI / 180), sy = Math.sin(V3.yaw * Math.PI / 180), cp = Math.cos(V3.pitch * Math.PI / 180), sp = Math.sin(V3.pitch * Math.PI / 180);
-  const rot = ([X, Y, Z]) => { const x1 = X * cy + Z * sy, z1 = -X * sy + Z * cy; return [x1, Y * cp - z1 * sp, Y * sp + z1 * cp]; };
-  const diag = Math.hypot(W, D, H), sc = Math.min(Wc, Hc) * 0.74 / diag, ox = Wc / 2, oy = Hc / 2 + 6;
-  const P = v => { const r = rot(v); return [ox + r[0] * sc, oy - r[1] * sc, r[2]]; };
-  // 바닥 그림자
-  const by = oy + (Math.abs(rot([0, -H / 2, 0])[1]) + 0) * sc;
-  const sh = x.createRadialGradient(ox, by + 8, 4, ox, by + 8, diag * sc * 0.55); sh.addColorStop(0, 'rgba(0,0,0,.28)'); sh.addColorStop(1, 'rgba(0,0,0,0)');
-  x.save(); x.translate(0, 0); x.scale(1, 0.22); x.fillStyle = sh; x.beginPath(); x.arc(ox, (by + 8) / 0.22, diag * sc * 0.55, 0, 7); x.fill(); x.restore();
-  const SHADE = { top: 0, front: 0.02, left: 0.08, back: 0.12, right: 0.2, bottom: 0.3 };   // 왼쪽 위에서 오는 빛
-  const vis = [];
-  for (const [name, TL, TR, BL] of faces3D()) {
-    const t = V3.tex[name]; const a0 = rot(TL), a1 = rot(TR), a2 = rot(BL);
-    const u = [a1[0] - a0[0], a1[1] - a0[1], a1[2] - a0[2]], v = [a2[0] - a0[0], a2[1] - a0[1], a2[2] - a0[2]];
-    const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], nl = Math.hypot(...n);
-    if (-n[2] / nl <= 0.001) continue;   // 뒤를 향한 면은 안 그림
-    vis.push({ name, t, TL, TR, BL, shade: SHADE[name] || 0 });
+// 상자 하나 그리기: yaw/pitch 각도, (cx, cy) 중심, sc = 1mm당 픽셀
+function renderBox(x, { yaw, pitch, cx, cy, sc, shadow = true }) {
+  const { W, D, H } = V3.dim;
+  const cy_ = Math.cos(yaw * Math.PI / 180), sy = Math.sin(yaw * Math.PI / 180), cp = Math.cos(pitch * Math.PI / 180), sp = Math.sin(pitch * Math.PI / 180);
+  const rot = ([X, Y, Z]) => { const x1 = X * cy_ + Z * sy, z1 = -X * sy + Z * cy_; return [x1, Y * cp - z1 * sp, Y * sp + z1 * cp]; };
+  const P = v => { const r = rot(v); return [cx + r[0] * sc, cy - r[1] * sc]; };
+  if (shadow) {
+    // 바닥 네 모서리의 화면 위치로 부드러운 그림자
+    const base = [[-W / 2, -H / 2, -D / 2], [W / 2, -H / 2, -D / 2], [W / 2, -H / 2, D / 2], [-W / 2, -H / 2, D / 2]].map(P);
+    const mx = base.reduce((s, p) => s + p[0], 0) / 4, my = Math.max(...base.map(p => p[1])), rx = (Math.max(...base.map(p => p[0])) - Math.min(...base.map(p => p[0]))) * 0.62;
+    x.save(); x.translate(mx, my); x.scale(1, 0.18);
+    const g = x.createRadialGradient(0, 0, 2, 0, 0, rx); g.addColorStop(0, 'rgba(40,20,10,.34)'); g.addColorStop(1, 'rgba(40,20,10,0)');
+    x.fillStyle = g; x.beginPath(); x.arc(0, 0, rx, 0, 7); x.fill(); x.restore();
   }
-  for (const f of vis) {
-    const p0 = P(f.TL), p1 = P(f.TR), p2 = P(f.BL);
+  const SHADE = { top: 0, front: 0.02, left: 0.08, back: 0.12, right: 0.2, bottom: 0.3 };   // 왼쪽 위에서 오는 빛
+  for (const [name, TL, TR, BL] of faces3D()) {
+    const a0 = rot(TL), a1 = rot(TR), a2 = rot(BL);
+    const u = [a1[0] - a0[0], a1[1] - a0[1], a1[2] - a0[2]], v = [a2[0] - a0[0], a2[1] - a0[1], a2[2] - a0[2]];
+    const nz = u[0] * v[1] - u[1] * v[0];
+    if (-nz / (Math.hypot(...u) * Math.hypot(...v)) <= 0.001) continue;   // 뒤를 향한 면은 안 그림
+    const t = V3.tex[name], p0 = P(TL), p1 = P(TR), p2 = P(BL);
     x.save();
     x.beginPath(); x.moveTo(p0[0], p0[1]); x.lineTo(p1[0], p1[1]); x.lineTo(p1[0] + p2[0] - p0[0], p1[1] + p2[1] - p0[1]); x.lineTo(p2[0], p2[1]); x.closePath(); x.clip();
-    if (f.t) { x.setTransform((p1[0] - p0[0]) / f.t.width, (p1[1] - p0[1]) / f.t.width, (p2[0] - p0[0]) / f.t.height, (p2[1] - p0[1]) / f.t.height, p0[0], p0[1]); x.drawImage(f.t, -0.5, -0.5, f.t.width + 1, f.t.height + 1); x.setTransform(1, 0, 0, 1, 0, 0); }
+    if (t) { x.setTransform((p1[0] - p0[0]) / t.width, (p1[1] - p0[1]) / t.width, (p2[0] - p0[0]) / t.height, (p2[1] - p0[1]) / t.height, p0[0], p0[1]); x.drawImage(t, -0.5, -0.5, t.width + 1, t.height + 1); x.setTransform(1, 0, 0, 1, 0, 0); }
     else { x.fillStyle = '#fffbef'; x.fill(); }
-    if (f.shade) { x.fillStyle = `rgba(12,16,36,${f.shade})`; x.fill(); }
+    const sh = (SHADE[name] || 0) + (name === 'right' && yaw > 0 ? -0.1 : 0) + (name === 'left' && yaw > 0 ? 0.1 : 0);
+    if (sh > 0) { x.fillStyle = `rgba(12,16,36,${sh.toFixed(3)})`; x.fill(); }
     x.restore();
   }
 }
-function save3D() { $('v3c').toBlob(b => download(baseName() + '_3D미리보기.png', b), 'image/png'); }
+function bg3D(x, Wc, Hc) {
+  const g = x.createLinearGradient(0, 0, 0, Hc), bg = V3BG[V3.bg]; g.addColorStop(0, bg[1]); g.addColorStop(1, bg[0]);
+  x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = g; x.fillRect(0, 0, Wc, Hc);
+}
+function draw3D(cv3) {
+  cv3 = cv3 || $('v3c'); const x = cv3.getContext('2d'), Wc = cv3.width, Hc = cv3.height, { W, D, H } = V3.dim;
+  bg3D(x, Wc, Hc);
+  const diag = Math.hypot(W, D, H);
+  if (V3.mode === 'mock') {
+    // 목업: 뒤 상자(앞면·왼쪽 옆면) + 앞 상자(앞면·오른쪽 옆면)
+    const sc = Math.min(Wc, Hc) * 0.62 / Math.max(H, W + D * 0.7);
+    if (H > W * 1.8) {   // 세로로 긴 상자: 나란히 조금 벌려서
+      renderBox(x, { yaw: 28, pitch: 10, cx: Wc / 2 - W * sc * 0.72, cy: Hc * 0.47, sc: sc * 0.94 });
+      renderBox(x, { yaw: -24, pitch: 10, cx: Wc / 2 + W * sc * 0.5, cy: Hc * 0.53, sc });
+    } else {
+      renderBox(x, { yaw: 28, pitch: 12, cx: Wc * 0.40, cy: Hc * 0.44, sc: sc * 0.92 });
+      renderBox(x, { yaw: -24, pitch: 12, cx: Wc * 0.56, cy: Hc * 0.55, sc });
+    }
+  } else {
+    const sc = Math.min(Wc, Hc) * 0.74 / diag;
+    renderBox(x, { yaw: V3.yaw, pitch: V3.pitch, cx: Wc / 2, cy: Hc / 2 + 6, sc });
+  }
+}
+function save3D() {
+  // 저장은 2배 해상도로 다시 그려서
+  const c = document.createElement('canvas'); c.width = 2400; c.height = 1800; draw3D(c);
+  c.toBlob(b => download(baseName() + (V3.mode === 'mock' ? '_목업.png' : '_3D미리보기.png'), b), 'image/png');
+}
 (function bind3D() {
   const cv3 = $('v3c'); if (!cv3) return; let dr = null;
   cv3.addEventListener('pointerdown', e => { dr = { x: e.clientX, y: e.clientY, yaw: V3.yaw, pitch: V3.pitch }; cv3.setPointerCapture(e.pointerId); });
-  cv3.addEventListener('pointermove', e => { if (!dr) return; V3.yaw = dr.yaw + (e.clientX - dr.x) * 0.5; V3.pitch = Math.max(-80, Math.min(80, dr.pitch + (e.clientY - dr.y) * 0.4)); draw3D(); });
+  cv3.addEventListener('pointermove', e => { if (!dr || V3.mode === 'mock') return; V3.yaw = dr.yaw + (e.clientX - dr.x) * 0.5; V3.pitch = Math.max(-80, Math.min(80, dr.pitch + (e.clientY - dr.y) * 0.4)); draw3D(); });
   cv3.addEventListener('pointerup', () => { dr = null; });
   $('b3d').onclick = open3D;
   $('bProj').onclick = openProjects; $('pjNew').onclick = newProject; $('pjClose').onclick = () => $('pj').classList.remove('on');
@@ -2114,7 +2147,8 @@ function save3D() { $('v3c').toBlob(b => download(baseName() + '_3D미리보기.
   $('v3Close').onclick = () => $('v3d').classList.remove('on');
   $('v3Save').onclick = save3D;
   $('v3Bg').onclick = () => { V3.bg = (V3.bg + 1) % V3BG.length; draw3D(); };
-  document.querySelectorAll('[data-v3]').forEach(b => b.onclick = () => { const [yw, pc] = b.dataset.v3.split(',').map(Number); V3.yaw = yw; V3.pitch = pc; draw3D(); });
+  document.querySelectorAll('[data-v3]').forEach(b => b.onclick = () => { const [yw, pc] = b.dataset.v3.split(',').map(Number); V3.mode = 'one'; V3.yaw = yw; V3.pitch = pc; draw3D(); });
+  $('v3Mock').onclick = () => { V3.mode = 'mock'; draw3D(); };
 })();
 $('bPng').onclick = async () => {
   if (!S.g) return;
