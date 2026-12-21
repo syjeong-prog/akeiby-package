@@ -554,7 +554,7 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
   }
   // 글자 줄 목록 (글자 그대로 내보낼 때 씀): [{ line, x, y(기준선), size, track }]
   function textLines(el) {
-    if (el.type === 'flow') return fitFlow(el).lines.map(L => ({ line: L.line, x: L.x, y: L.y, size: L.size, track: 0 }));
+    if (el.type === 'flow') return fitFlow(el).lines.map(L => ({ line: L.line, x: L.x, y: L.y, size: L.size, track: 0, fill: L.fill }));
     const lines = [];
     for (const para of (el.text || '').split('\n')) {
       const runs = [{ t: para, font: el.font }];
@@ -643,35 +643,38 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
   }
   // returns {ok, lines:[{col, y, x, line}], size, used}
   function flowLayout(el, size) {
-    const cols = el.cols || 1, gut = el.gutter || 5;
-    const cw = (el.w - gut * (cols - 1)) / cols;
+    const ncol = el.cols || 1, gut = el.gutter || 5;
+    const cw0 = (el.w - gut * (ncol - 1)) / ncol;
+    // 칸 목록: 본 칸(여러 단) + 이어지는 칸(el.more: 본 칸 기준 dx/dy, 다른 면으로 이어짐)
+    const C = [];
+    for (let c = 0; c < ncol; c++) C.push({ x: el.x + c * (cw0 + gut), y: el.y, w: cw0, h: el.h, fill: el.fill });
+    for (const m of el.more || []) C.push({ x: el.x + m.dx, y: el.y + m.dy, w: m.w, h: m.h, fill: m.fill || el.fill });
     const lh = size * (el.lh || 1.45);
     const blocks = flowBlocks(el.text || '');
     const out = []; let col = 0, y = 0, first = true, ok = true;
-    const nextCol = () => { col++; y = 0; first = true; if (col >= cols) ok = false; };
+    const nextCol = () => { col++; y = 0; first = true; if (col >= C.length) ok = false; };
     for (let i = 0; i < blocks.length; i++) {
       const b = blocks[i];
       if (b.kind === 'gap') { if (!first) y += size * 0.55; continue; }
       const sz = b.kind === 'head' ? size * 1.08 : size;
-      let indent = 0;
       // wrapped lines start flush left (no hanging indent)
-      const lines = wrapRuns(b.runs, sz, 0, cw, indent);
+      let lines = wrapRuns(b.runs, sz, 0, C[col].w, 0);
       const before = b.kind === 'head' && !first ? size * 0.5 : 0;
       const need = before + lines.length * lh + (b.kind === 'head' ? lh : 0); // keep head with next line
-      if (y + need > el.h + 1e-6 && !first) { nextCol(); if (!ok) break; }
+      if (y + need > C[col].h + 1e-6 && !first) { nextCol(); if (!ok) break; if (Math.abs(C[col].w - C[col - 1].w) > 0.5) lines = wrapRuns(b.runs, sz, 0, C[col].w, 0); }
       y += first ? 0 : before;
-      lines.forEach((ln, j) => {
-        if (y + lh > el.h + 1e-6) { nextCol(); if (!ok) return; }
-        out.push({ col, x: el.x + col * (cw + gut) + (j ? indent : 0), y: el.y + y + sz * 0.88, line: ln, size: sz });
+      for (const ln of lines) {
+        if (y + lh > C[col].h + 1e-6) { nextCol(); if (!ok) break; }
+        out.push({ col, x: C[col].x, y: C[col].y + y + sz * 0.88, line: ln, size: sz, fill: C[col].fill });
         y += lh; first = false;
-      });
+      }
       if (!ok) break;
       if (b.kind === 'head') y += size * 0.15;
     }
     return { ok, lines: out, size };
   }
   function fitFlow(el) {
-    const min = Math.max(el.minSize || 0, 6 * 25.4 / 72), max = Math.max(min, el.maxSize || 3.2);
+    const min = Math.max(el.minSize || 0, el.floor != null ? el.floor : 6 * 25.4 / 72), max = Math.max(min, el.maxSize || 3.2);
     let r = null, size = Math.max(min, el.size || max);
     if (el.auto) {
       for (let s = max; s >= min - 1e-6; s -= 0.04) { r = flowLayout(el, s); if (r.ok) { size = +s.toFixed(2); break; } r = null; }
@@ -679,7 +682,7 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
       el.size = size;
     } else { r = flowLayout(el, size); if (!r.ok) r.overflow = true; }
     // balance columns: shortest column height that still fits
-    if ((el.cols || 1) > 1 && !r.overflow && el.balance !== false) {
+    if ((el.cols || 1) > 1 && !(el.more && el.more.length) && !r.overflow && el.balance !== false) {
       let lo = 0, hi = el.h;
       for (let k = 0; k < 18; k++) { const mid = (lo + hi) / 2; if (flowLayout({ ...el, h: mid }, size).ok) hi = mid; else lo = mid; }
       r = flowLayout({ ...el, h: hi + 0.01 }, size);
@@ -726,9 +729,9 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
       add(all, el.fill);
     } else if (el.type === 'flow') {
       const r = fitFlow(el); el._overflow = !!r.overflow;
-      const all = [];
-      for (const L of r.lines) all.push(...drawLine(L.line, L.x, L.y, L.size, 0));
-      add(all, el.fill);
+      const byFill = {};
+      for (const L of r.lines) (byFill[L.fill || el.fill] || (byFill[L.fill || el.fill] = [])).push(...drawLine(L.line, L.x, L.y, L.size, 0));
+      for (const [f, cmds] of Object.entries(byFill)) add(cmds, f);
     } else if (el.type === 'box') {   // barcode / mark placeholder
       const t = 0.25;
       add(rectCmds(el.x, el.y, el.w, el.h), 'white');
@@ -900,12 +903,18 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
     };
     if (R) {
       const t = a.D / 50, tt = keep7 ? Math.max(7 / 9, Math.min(t, 1.45)) : Math.min(t, 1.45), x = R.x0 + SM.h;
-      const sEn = T({ x, base: top + 12.2 * tt, size: pt(9) * tt, font: 'pt-m', track: -10, fill: 'white', text: nameEn, w: Math.min(38 * t, R.x1 - R.x0 - 2 * SM.h), bind: 'nameEn' });
+      // 제품명 글자 윗선을 안전 영역 윗선(다른 면 로고 윗선)에 맞춤
+      const sEn = T({ x, base: top + SM.v + 0.72 * pt(9) * tt, size: pt(9) * tt, font: 'pt-m', track: -10, fill: 'white', text: nameEn, w: Math.min(38 * t, R.x1 - R.x0 - 2 * SM.h), bind: 'nameEn' });
       const sKo = T({ x, base: top + 17.4 * tt, size: pt(9) * tt, font: 'pt-k', track: -40, fill: 'white', text: nameKo, w: Math.min(38 * t, R.x1 - R.x0 - 2 * SM.h), bind: 'nameKo', after: sEn.id, gap: 1.05 * tt });
       E.push(...tag([sEn, sKo], 'R-head'));
-      sideIcons(R, t, 'spray', 'mug', bottomOf([sEn, sKo], brand));
+      if (BAR_BOTTOM) {
+        // 작은 상자: 오른쪽 옆면에 일러스트 4개 2×2 (왼쪽 옆면은 문안)
+        const hb = bottomOf([sEn, sKo], brand) + SM.h, zw = R.x1 - R.x0 - 2 * SM.h, zh = bot - SM.v - hb, k = .9, g = 0.35;
+        const u = Math.max(0.05, Math.min(t, zw / (26 * k * (2 + g)), zh / (26 * k * (2 + g)))), c = 26 * k * u, gx = R.x0 + (R.x1 - R.x0 - c * (2 + g)) / 2;
+        E.push(...tag(['hanger', 'spray', 'plant', 'mug'].map((n, i) => ({ id: id(), type: 'icon', name: n, x: gx + (i % 2) * c * (1 + g), y: bot - SM.v - c - (1 - Math.floor(i / 2)) * c * (1 + g), s: k * u, map: { navy: 'white' } })), 'right-foot'));
+      } else sideIcons(R, t, 'spray', 'mug', bottomOf([sEn, sKo], brand));
     }
-    if (L) {
+    if (L && !BAR_BOTTOM) {
       const t = a.D / 50;
       const ly = top + SM.v, lw = Math.min(38 * t, L.x1 - L.x0 - 2 * SM.h);
       E.push({ id: id(), type: 'logo', x: L.x0 + SM.h, y: ly, w: lw, fill: 'white', blk: 'L-head' });
@@ -921,11 +930,13 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
       const bQ = T({ x, base: lb + 18.3 * ts, size: pt(12.02) * ts, font: 'pt-m', track: 0, fill: 'navy', text: qty, w: a.W - 2 * m, bind: 'qty', after: bKo.id, gap: 0.9 * ts });
       E.push(...tag([bKo, bQ], 'K-head'));
       const fy = lb + 25 * ts;
-      const zw = K.x1 - K.x0 - 2 * m, rw = Math.max(8, Math.min(22, 15 * SM.k));
+      const zw = K.x1 - K.x0 - 2 * m, rw = BAR_BOTTOM ? 7 : Math.max(8, Math.min(22, 15 * SM.k));
       if (BAR_BOTTOM) {
         // 정육면체(작은 상자): 바코드는 아랫면에 혼자, 뒷면은 문안 + 분리배출
         const ry = bot - mv - rw;
-        E.push({ id: id(), blk: 'K-head', type: 'flow', x, y: fy, w: zw, h: Math.max(5, ry - 3 - fy), cols: 1, gutter: 6, auto: false, size: 6 * PTMM, maxSize: Math.min(3.4, 2.8 * Math.max(1, s * 0.8)), minSize: 6 * PTMM, fill: 'navy', text: copy.back || '', bind: 'back' });
+        // 문안 4.5pt: 뒷면에서 넘치면 왼쪽 옆면(흰 글자)으로 이어짐
+        const more = L ? [{ dx: L.x0 + SM.h - x, dy: top + SM.v - fy, w: L.x1 - L.x0 - 2 * SM.h, h: H - 2 * SM.v, fill: 'white' }] : [];
+        E.push({ id: id(), blk: 'K-head', type: 'flow', x, y: fy, w: zw, h: Math.max(5, ry - 3 - fy), cols: 1, gutter: 6, auto: false, size: 4.5 * PTMM, maxSize: 4.5 * PTMM, minSize: 4.5 * PTMM, floor: 4.5 * PTMM, lh: 1.32, more, fill: 'navy', text: copy.back || '', bind: 'back' });
         if (copy.recycle !== false) E.push({ id: id(), blk: 'K-foot', type: 'recycle', role: 'recycle', material: copy.material || '종이', sub: copy.materialSub || '', x: K.x1 - m - rw, y: ry, w: rw, fill: 'black' });
       } else {
       const bar = { id: id(), blk: 'K-foot', type: 'barcode', role: 'barcode', code: copy.barcode || '', x, y: 0, scale: 0.9 };
@@ -1022,7 +1033,7 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
             for (const r of L.line) {
               if (!r.t) continue;
               const { f, key } = await pfont(r.font);
-              ops.push(op('BT'), ...fillOps(el.fill, forceSpot), op('Tf', [key, N(L.size * PT)]), op('Tc', [N(L.track / 1000 * L.size * PT)]),
+              ops.push(op('BT'), ...fillOps(L.fill || el.fill, forceSpot), op('Tf', [key, N(L.size * PT)]), op('Tc', [N(L.track / 1000 * L.size * PT)]),
                 op('Tm', [N(1), N(0), N(0), N(1), N(X(cx)), N(Y(L.y))]), op('Tj', [f.encodeText(r.t)]), op('ET'));
               cx += runWidth(r.font, r.t, L.size, L.track);
             }
@@ -1733,7 +1744,7 @@ function inspector() {
   const kind = el.role === 'bg' ? 'bg' : el.role === 'chip' ? 'chip' : el.type;
   let h = `<h2 class="ih">${NAMES[kind]}${el.bind ? ' <span class="note">· 문안 연결됨</span>' : ''}</h2>`;
   if (el.type === 'text') h += `<label>내용</label><textarea data-k="text">${esc(el.text)}</textarea><label>글꼴</label><select data-k="font">${Object.entries(FONTS).map(([k, v]) => `<option value="${k}"${el.font === k ? ' selected' : ''}>${v}</option>`).join('')}</select>` + weightBar(el.font) + num('sizePt', el.size / 25.4 * 72, '크기 (pt)', 0.5) + `<label>정렬</label><select data-k="align">${[['left', '왼쪽'], ['center', '가운데'], ['right', '오른쪽']].map(([k, v]) => `<option value="${k}"${(el.align || 'left') === k ? ' selected' : ''}>${v}</option>`).join('')}</select>` + num('track', el.track || 0, '자간 (1/1000em)', 10) + num('w', el.w || 0, '줄바꿈 너비 mm (0 = 안 바꿈)');
-  if (el.type === 'flow') h += `<label>문안 <span class="note">## 제목 · 1. 항목 · [키] 값</span></label><textarea data-k="text" style="min-height:220px">${esc(el.text)}</textarea><label class="chk"><input type="checkbox" data-k="auto"${el.auto ? ' checked' : ''}> 영역에 맞게 글자 크기 자동</label>` + num('sizePt', (el.size || 0) / 25.4 * 72, '크기 (pt) · 6pt 아래로는 안 내려가요', 0.5) + num('cols', el.cols || 1, '단 수', 1) + num('w', el.w, '너비 mm') + num('h', el.h, '높이 mm') + (el._overflow ? '<div class="warn">문안이 영역을 넘쳐요. 영역을 키우거나 단 수를 바꿔 주세요.</div>' : '');
+  if (el.type === 'flow') h += `<label>문안 <span class="note">## 제목 · 1. 항목 · [키] 값</span></label><textarea data-k="text" style="min-height:220px">${esc(el.text)}</textarea><label class="chk"><input type="checkbox" data-k="auto"${el.auto ? ' checked' : ''}> 영역에 맞게 글자 크기 자동</label>` + num('sizePt', (el.size || 0) / 25.4 * 72, `크기 (pt) · ${el.floor != null ? (Math.round(el.floor * 72 / 25.4 * 10) / 10) : 6}pt 아래로는 안 내려가요` + (el.more && el.more.length ? ' · 넘치면 왼쪽 옆면으로 이어져요' : ''), 0.5) + num('cols', el.cols || 1, '단 수', 1) + num('w', el.w, '너비 mm') + num('h', el.h, '높이 mm') + (el._overflow ? '<div class="warn">문안이 영역을 넘쳐요. 영역을 키우거나 단 수를 바꿔 주세요.</div>' : '');
   if (el.type === 'logo') h += num('w', el.w, '로고 너비 mm');
   if (el.type === 'icon') h += `<label>아이콘</label><div class="icgrid">${Object.keys(BRAND.icons).map(n => `<button data-icon="${n}" class="${el.name === n ? 'on' : ''}" title="${n}">${iconSvg(n)}</button>`).join('')}</div>` + num('s', el.s, '크기 배율') + `<label>네이비 부분 색</label>${sw('map.navy', (el.map || {}).navy || 'navy')}<label>오렌지 부분 색</label>${sw('map.orange', (el.map || {}).orange || 'orange')}`;
   if (el.type === 'barcode') h += `<label>바코드 번호 (EAN-13)</label><input type="text" data-k="code" value="${esc(el.code || '')}" inputmode="numeric">` + num('scale', el.scale || 1, '배율 (0.8~2.0, 1.0 = 37.3×25.9mm)', 0.05) + '<p class="note">인쇄소·유통사 기준 배율을 확인해 주세요. 바코드 파일이 따로 있으면 왼쪽 ‘바코드 파일 올리기’로 바꿀 수 있어요.</p>';
@@ -1756,7 +1767,7 @@ function inspector() {
     inp.addEventListener('focus', () => snap(), { once: true });
     inp.addEventListener(ev, () => {
       const k = inp.dataset.k; let v = inp.type === 'checkbox' ? inp.checked : inp.type === 'number' || k === 'rot' ? parseFloat(inp.value) || 0 : inp.value;
-      if (k === 'sizePt') { if (el.type === 'flow') { el.auto = false; if (v < 6) { v = 6; toast('뒷면 문안은 6pt 아래로 줄일 수 없어요'); } } setK(el, 'size', v * 25.4 / 72); render(); save(); if (ev === 'change') inspector(); return; }
+      if (k === 'sizePt') { if (el.type === 'flow') { el.auto = false; const mn = el.floor != null ? Math.round(el.floor * 72 / 25.4 * 10) / 10 : 6; if (v < mn) { v = mn; toast(`뒷면 문안은 ${mn}pt 아래로 줄일 수 없어요`); } } setK(el, 'size', v * 25.4 / 72); render(); save(); if (ev === 'change') inspector(); return; }
       if (k === 'text' && el.bind) delete el.bind;
       if (k === 'w' && el.type === 'text' && !v) v = undefined;
       if (k === 'w' && (el.type === 'image' || el.type === 'vec')) el.h = v * (el.h / el.w);
