@@ -188,6 +188,7 @@ table.roles select{padding:4px 6px;font-size:12px}
     <label class="chk"><input type="checkbox" id="cSpot"> 블루를 별색(PANTONE 2736 C)으로 출력</label>
     <label class="chk"><input type="checkbox" id="cOp" checked> 검정(K100) 글자·바코드 오버프린트 <span class="note">(판이 어긋나도 흰 틈이 안 생겨요)</span></label>
     <label class="chk"><input type="checkbox" id="cGlue"> 풀칠 자리 비우기 <span class="note">(접착 면 무인쇄)</span></label>
+    <label class="chk"><input type="checkbox" id="cLive" checked> 일러스트 .ai 글자를 수정 가능하게 <span class="note">(Pretendard Regular·Medium·Bold·Black이 설치된 컴퓨터에서 열기. 끄면 예전처럼 윤곽선)</span></label>
     <label class="chk"><input type="checkbox" id="cMarks" checked> PDF·ai에 재단 표시와 작업 정보 넣기 <span class="note">(‘인쇄 정보’ 레이어로 따로)</span></label>
   </section>
   <section class="step" style="border:0">
@@ -1233,12 +1234,12 @@ function dieInfo() {
 const CF = { cKo: 'nameKo', cEn: 'nameEn', cQty: 'qty', cBack: 'back', cBar: 'barcode', cMat: 'material', cSub: 'materialSub' };
 function copyToForm() {
   for (const [i, k] of Object.entries(CF)) $(i).value = S.copy[k] || (k === 'material' ? '종이' : '');
-  $('cRec').checked = S.copy.recycle !== false; $('cSpot').checked = !!S.spot; $('cMarks').checked = S.marks !== false; $('cOp').checked = S.op !== false; $('cGlue').checked = !!S.glueBlank;
+  $('cRec').checked = S.copy.recycle !== false; $('cSpot').checked = !!S.spot; $('cMarks').checked = S.marks !== false; $('cLive').checked = S.live !== false; $('cOp').checked = S.op !== false; $('cGlue').checked = !!S.glueBlank;
   $('notes').innerHTML = (S.copy.notes || []).length ? '<label>슬라이드 메모</label>' + S.copy.notes.map(n => `<div class="note memo">${esc(n)}</div>`).join('') : '';
   barState();
 }
-function formToCopy() { for (const [i, k] of Object.entries(CF)) S.copy[k] = $(i).value; S.copy.recycle = $('cRec').checked; S.spot = $('cSpot').checked; S.marks = $('cMarks').checked; S.op = $('cOp').checked; S.glueBlank = $('cGlue').checked; }
-Object.keys(CF).concat(['cRec', 'cSpot', 'cMarks', 'cOp', 'cGlue']).forEach(i => $(i).addEventListener('input', () => { formToCopy(); barState(); save(); if (['cSpot', 'cOp', 'cGlue'].includes(i) && S.g) render(); }));
+function formToCopy() { for (const [i, k] of Object.entries(CF)) S.copy[k] = $(i).value; S.copy.recycle = $('cRec').checked; S.spot = $('cSpot').checked; S.marks = $('cMarks').checked; S.live = $('cLive').checked; S.op = $('cOp').checked; S.glueBlank = $('cGlue').checked; }
+Object.keys(CF).concat(['cRec', 'cSpot', 'cMarks', 'cOp', 'cGlue', 'cLive']).forEach(i => $(i).addEventListener('input', () => { formToCopy(); barState(); save(); if (['cSpot', 'cOp', 'cGlue'].includes(i) && S.g) render(); }));
 function barState() {
   const v = ($('cBar').value || '').replace(/\D/g, ''), g = v ? Engine.ean13(v) : null;
   $('barMsg').textContent = !v ? 'EAN-13 바코드 13자리(또는 앞 12자리)를 넣으면 벡터 바코드로 그려요.' : g ? `확인됨: ${g.digits}` + (v.length === 12 ? ' (마지막 체크 숫자 자동 계산)' : '') : '바코드 번호가 맞지 않아요. 13자리와 체크 숫자를 확인해 주세요.';
@@ -2064,7 +2065,7 @@ async function exportFile(ext) {
     const els = S.els.map(e => e.type === 'image' ? { ...e, bytes: unb64(e.b64) } : e).filter(e => !(S.glueBlank && e.role === 'bg' && e.panel === 'glue')).concat(S.marks !== false ? printMarks() : []);
     // .ai = 글자 그대로(일러스트레이터에서 수정 가능, 폰트 포함) · 인쇄용 PDF = 글자 윤곽선
     let live = null;
-    if (ext === 'ai') {
+    if (ext === 'ai' && S.live !== false) {
       toast('글자 수정 가능한 .ai 만드는 중… (처음엔 폰트를 받느라 조금 걸려요)', 20000);
       try { live = { liveText: true, fontBytes: await liveFonts(), fontkit: window.fontkit }; if (!live.fontkit) throw new Error('fontkit'); }
       catch (er) { live = null; toast('폰트를 받지 못해 글자를 윤곽선으로 저장해요', 5000); }
@@ -2216,9 +2217,9 @@ $('bPng').onclick = async () => {
 };
 $('bSave').onclick = () => download(fileName('작업파일') + '.json', JSON.stringify(project()), 'application/json');
 $('bOpen').onclick = () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,application/json'; i.onchange = async () => { try { await loadProject(JSON.parse(await i.files[0].text())); toast('작업파일을 열었어요'); } catch (e) { toast('열지 못했어요: ' + e.message); } }; i.click(); };
-function project() { return { v: 2, url: ($('slUrl') || {}).value || '', lkNo: ($('lkNo') || {}).value || '', file: S.file ? { name: S.file.name, b64: b64(S.file.bytes) } : null, copy: S.copy, spot: S.spot, marks: S.marks, op: S.op, glueBlank: S.glueBlank, rev: S.rev || 0, els: S.els, roles: S.a ? S.a.cols.map(c => c.role) : null }; }
+function project() { return { v: 2, url: ($('slUrl') || {}).value || '', lkNo: ($('lkNo') || {}).value || '', file: S.file ? { name: S.file.name, b64: b64(S.file.bytes) } : null, copy: S.copy, spot: S.spot, marks: S.marks, live: S.live, op: S.op, glueBlank: S.glueBlank, rev: S.rev || 0, els: S.els, roles: S.a ? S.a.cols.map(c => c.role) : null }; }
 async function loadProject(p) {
-  S.copy = Object.assign(S.copy, p.copy || {}); S.spot = !!p.spot; S.marks = p.marks !== false; S.op = p.op !== false; S.glueBlank = !!p.glueBlank; S.rev = p.rev || 0; copyToForm();
+  S.copy = Object.assign(S.copy, p.copy || {}); S.spot = !!p.spot; S.marks = p.marks !== false; S.live = p.live !== false; S.op = p.op !== false; S.glueBlank = !!p.glueBlank; S.rev = p.rev || 0; copyToForm();
   if ($('slUrl')) { $('slUrl').value = p.url || ''; $('lkNo').value = p.lkNo || ''; }
   S.els = p.els || [];
   if (p.file) { await setDie(p.file.name, unb64(p.file.b64), false); if (p.roles) p.roles.forEach((r, i) => { if (S.a.cols[i]) S.a.cols[i].role = r; }); dieInfo(); }
