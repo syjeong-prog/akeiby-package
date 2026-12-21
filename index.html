@@ -1937,7 +1937,13 @@ async function download(filename, data, type) {
   const a = document.createElement('a'); a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 4000); toast('저장했어요: ' + filename);
 }
-const baseName = () => ((S.copy.nameKo || 'AKEIBY').replace(/[^\w가-힣 .-]/g, '').trim().replace(/\s+/g, '_') || 'AKEIBY') + '_단상자';
+// 파일 이름: [날짜]_아케이바이_[제품명]_[종류]  예) 261222_아케이바이_욕실코너선반_인쇄.pdf
+const fileName = kind => {
+  const d = new Date(), ds = String(d.getFullYear()).slice(2) + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
+  const nm = (S.copy.nameKo || '제품명').replace(/[^\w가-힣.-]/g, '') || '제품명';
+  return `${ds}_아케이바이_${nm}_${kind}`;
+};
+const baseName = () => fileName('단상자');
 // 글자 그대로 내보낼 때 쓰는 Pretendard TTF (OTF와 글자 모양·폭이 같음). 같은 폴더 → 없으면 jsDelivr
 const TTF = { 'pt-r': 'Pretendard-Regular.ttf', 'pt-m': 'Pretendard-Medium.ttf', 'pt-b': 'Pretendard-Bold.ttf', 'pt-k': 'Pretendard-Black.ttf' };
 let TTF_CACHE = null;
@@ -2056,8 +2062,8 @@ async function exportFile(ext) {
       catch (er) { live = null; toast('폰트를 받지 못해 글자를 윤곽선으로 저장해요', 5000); }
     } else toast('PDF 만드는 중…', 10000);
     const pdf = await Engine.exportPDF(PDFLib, { pageW: S.g.pageW, pageH: S.g.pageH, dielineBytes: S.file.bytes.slice(), elements: els, brand: BRAND, spot: S.spot, overprintBlack: S.op !== false, ...(live || {}) });
-    download(baseName() + '_v' + S.rev + '.' + ext, pdf, ext === 'ai' ? 'application/postscript' : 'application/pdf');
-    toast(`v${S.rev}로 저장했어요`, 2500); save();
+    download(fileName('인쇄') + '.' + ext, pdf, ext === 'ai' ? 'application/postscript' : 'application/pdf');
+    toast(`저장했어요 (수정 차수 v${S.rev})`, 2500); save();
   } catch (e) { toast('PDF를 만들지 못했어요: ' + e.message, 6000); }
 }
 $('bPdf').onclick = () => exportFile('pdf');
@@ -2158,7 +2164,7 @@ function draw3D(cv3) {
 function save3D() {
   // 저장은 2배 해상도로 다시 그려서
   const c = document.createElement('canvas'); c.width = 2400; c.height = 1800; draw3D(c);
-  c.toBlob(b => download(baseName() + (V3.mode === 'mock' ? '_목업.png' : '_3D미리보기.png'), b), 'image/png');
+  c.toBlob(b => download(fileName(V3.mode === 'mock' ? '목업' : '3D') + '.png', b), 'image/png');
 }
 (function bind3D() {
   const cv3 = $('v3c'); if (!cv3) return; let dr = null;
@@ -2195,9 +2201,9 @@ $('bPng').onclick = async () => {
     const red = s.crease; x.strokeStyle = red ? '#e8341c' : '#1650aa'; x.setLineDash(red ? [2, 1] : []);
     x.beginPath(); x.moveTo(...s.p[0]); if (s.t === 'L') x.lineTo(...s.p[1]); else x.bezierCurveTo(...s.p[1], ...s.p[2], ...s.p[3]); x.stroke();
   }
-  c.toBlob(blob => download(baseName() + '_미리보기.png', blob), 'image/png');
+  c.toBlob(blob => download(fileName('미리보기') + '.png', blob), 'image/png');
 };
-$('bSave').onclick = () => download(baseName() + '_작업파일.json', JSON.stringify(project()), 'application/json');
+$('bSave').onclick = () => download(fileName('작업파일') + '.json', JSON.stringify(project()), 'application/json');
 $('bOpen').onclick = () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,application/json'; i.onchange = async () => { try { await loadProject(JSON.parse(await i.files[0].text())); toast('작업파일을 열었어요'); } catch (e) { toast('열지 못했어요: ' + e.message); } }; i.click(); };
 function project() { return { v: 2, url: ($('slUrl') || {}).value || '', lkNo: ($('lkNo') || {}).value || '', file: S.file ? { name: S.file.name, b64: b64(S.file.bytes) } : null, copy: S.copy, spot: S.spot, marks: S.marks, op: S.op, glueBlank: S.glueBlank, rev: S.rev || 0, els: S.els, roles: S.a ? S.a.cols.map(c => c.role) : null }; }
 async function loadProject(p) {
