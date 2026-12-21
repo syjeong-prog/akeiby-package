@@ -179,6 +179,7 @@ table.roles select{padding:4px 6px;font-size:12px}
     <label class="filebtn">식품용 마크 등 다른 마크 올리기<input type="file" id="fFood" accept=".eps,.ai,.pdf,.png,.jpg,.jpeg" hidden></label>
     <div class="ok" style="margin-top:10px"><b>팬톤 표기</b> · 블루 = PANTONE 2736 C (C100 M85 Y0 K10)<br>칼선 밖에 팬톤 칩과 ‘2736C’ 표기가 항상 들어가요.</div>
     <label class="chk"><input type="checkbox" id="cSpot"> 블루를 별색(PANTONE 2736 C)으로 출력</label>
+    <label class="chk"><input type="checkbox" id="cMarks" checked> PDF·ai에 재단 표시와 작업 정보 넣기 <span class="note">(‘인쇄 정보’ 레이어로 따로)</span></label>
   </section>
   <section class="step" style="border:0">
     <h2><b>4</b>배치</h2>
@@ -651,6 +652,8 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
       }
       res.back = out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
     }
+    // 문안 안의 13자리 바코드 번호 (체크 숫자가 맞는 것만)
+    for (const m of all.matchAll(/(?<!\d)(\d[\d \-]{11,17}\d)(?!\d)/g)) { const d = m[1].replace(/\D/g, ''); if (d.length === 13 && ean13(d)) { res.barcode = d; break; } }
     res.qty = qtyOf(res.back, res.extra, res.nameKo);
     res.nameKo = stripBrand(res.nameKo); res.nameEn = stripBrand(res.nameEn);
     for (const e of els) if (e !== front && e !== back && e !== title && !/^바코드$/.test(e.text.trim())) res.notes.push(e.text.trim());
@@ -1050,7 +1053,7 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
     const op = (n, a) => PDFOperator.of(n, a || []);
     const X = x => x * PT, Y = y => (pageH - y) * PT;
     const ocg = name => doc.context.register(doc.context.obj({ Type: 'OCG', Name: PDFHexString.fromText(name) }));
-    const L0 = ocg('아트웍'), L1 = ocg('칼선'), L2 = ocg('팬톤 표기');
+    const L0 = ocg('아트웍'), L1 = ocg('칼선'), L2 = ocg('팬톤 표기'), L3 = ocg('인쇄 정보');
     // spot colour space for navy
     const nv = brand.colors.navy;
     const fn = doc.context.register(doc.context.obj({ FunctionType: 2, Domain: [0, 1], C0: [0, 0, 0, 0], C1: nv.cmyk, N: 1 }));
@@ -1114,7 +1117,7 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
     }
     // a BDC must wrap images too: open marked content before each draw
     stack(elements, brand);
-    await layer('L0', elements.filter(e => e.layer !== 'info'));
+    await layer('L0', elements.filter(e => e.layer !== 'info' && e.layer !== 'print'));
     if (dielineBytes) {
       const [emb] = await doc.embedPdf(dielineBytes, [0]);
       page.pushOperators(op('BDC', [PDFName.of('OC'), PDFName.of('L1')]));
@@ -1122,11 +1125,14 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
       page.pushOperators(op('EMC'));
     }
     await layer('L2', elements.filter(e => e.layer === 'info'), true);
+    const pr = elements.filter(e => e.layer === 'print');
+    if (pr.length) await layer('L3', pr, false);
     const res = page.node.Resources();
-    res.set(PDFName.of('Properties'), doc.context.obj({ L0, L1, L2 }));
+    res.set(PDFName.of('Properties'), doc.context.obj(pr.length ? { L0, L1, L2, L3 } : { L0, L1, L2 }));
     const cs = res.get(PDFName.of('ColorSpace'));
     if (cs) cs.set(PDFName.of('CSP'), sepCS); else res.set(PDFName.of('ColorSpace'), doc.context.obj({ CSP: sepCS }));
-    doc.catalog.set(PDFName.of('OCProperties'), doc.context.obj({ OCGs: [L0, L1, L2], D: { Order: [L0, L1, L2], ON: [L0, L1, L2] } }));
+    const Ls = pr.length ? [L0, L1, L2, L3] : [L0, L1, L2];
+    doc.catalog.set(PDFName.of('OCProperties'), doc.context.obj({ OCGs: Ls, D: { Order: Ls, ON: Ls } }));
     return await doc.save();
   }
 
@@ -1204,12 +1210,12 @@ function dieInfo() {
 const CF = { cKo: 'nameKo', cEn: 'nameEn', cQty: 'qty', cBack: 'back', cBar: 'barcode', cMat: 'material', cSub: 'materialSub' };
 function copyToForm() {
   for (const [i, k] of Object.entries(CF)) $(i).value = S.copy[k] || (k === 'material' ? '종이' : '');
-  $('cRec').checked = S.copy.recycle !== false; $('cSpot').checked = !!S.spot;
+  $('cRec').checked = S.copy.recycle !== false; $('cSpot').checked = !!S.spot; $('cMarks').checked = S.marks !== false;
   $('notes').innerHTML = (S.copy.notes || []).length ? '<label>슬라이드 메모</label>' + S.copy.notes.map(n => `<div class="note memo">${esc(n)}</div>`).join('') : '';
   barState();
 }
-function formToCopy() { for (const [i, k] of Object.entries(CF)) S.copy[k] = $(i).value; S.copy.recycle = $('cRec').checked; S.spot = $('cSpot').checked; }
-Object.keys(CF).concat(['cRec', 'cSpot']).forEach(i => $(i).addEventListener('input', () => { formToCopy(); barState(); save(); }));
+function formToCopy() { for (const [i, k] of Object.entries(CF)) S.copy[k] = $(i).value; S.copy.recycle = $('cRec').checked; S.spot = $('cSpot').checked; S.marks = $('cMarks').checked; }
+Object.keys(CF).concat(['cRec', 'cSpot', 'cMarks']).forEach(i => $(i).addEventListener('input', () => { formToCopy(); barState(); save(); }));
 function barState() {
   const v = ($('cBar').value || '').replace(/\D/g, ''), g = v ? Engine.ean13(v) : null;
   $('barMsg').textContent = !v ? 'EAN-13 바코드 13자리(또는 앞 12자리)를 넣으면 벡터 바코드로 그려요.' : g ? `확인됨: ${g.digits}` + (v.length === 12 ? ' (마지막 체크 숫자 자동 계산)' : '') : '바코드 번호가 맞지 않아요. 13자리와 체크 숫자를 확인해 주세요.';
@@ -1230,6 +1236,7 @@ function reviewCopy(p) {
   const nw = { nameKo: Engine.stripBrand(p.nameKo), nameEn: Engine.stripBrand(p.nameEn), qty: p.qty || '', back: p.back || '' };
   const lab = { nameKo: '한글 제품명', nameEn: '영문 제품명', qty: '개입수' }, rows = [];
   for (const k of ['nameKo', 'nameEn', 'qty']) if ((S.copy[k] || '').trim() !== (nw[k] || '').trim()) rows.push(`<div class="cd"><b>${lab[k]}</b><del>${esc(S.copy[k] || '(없음)')}</del><ins>${esc(nw[k] || '(없음)')}</ins></div>`);
+  if (p.barcode && S.copy.barcode && p.barcode !== S.copy.barcode) rows.push(`<div class="cd"><b>바코드 번호</b><del>${esc(S.copy.barcode)}</del><ins>${esc(p.barcode)}</ins></div>`);
   const d = lineDiff(S.copy.back || '', nw.back);
   if (d.length) rows.push(`<div class="cd"><b>뒷면 문안 · 바뀐 줄 ${d.length}개</b>${d.slice(0, 40).map(([s, t]) => s === '+' ? `<ins>＋ ${esc(t)}</ins>` : `<del>− ${esc(t)}</del>`).join('')}${d.length > 40 ? `<span class="note">…외 ${d.length - 40}줄</span>` : ''}</div>`);
   if (!rows.length) { toast('슬라이드 문안이 지금과 같아요'); return Promise.resolve(true); }
@@ -1240,6 +1247,7 @@ function reviewCopy(p) {
   });
 }
 function applyParsed(p) {
+  if (p.barcode && p.barcode !== S.copy.barcode) { S.copy.barcode = p.barcode; $('cBar').value = p.barcode; barState(); toast(`문안에서 바코드 번호 ${p.barcode}를 찾아 넣었어요`, 3500); }
   Object.assign(S.copy, { nameKo: Engine.stripBrand(p.nameKo), nameEn: Engine.stripBrand(p.nameEn), qty: p.qty || '', back: p.back || '', recycle: p.recycle !== false, notes: p.notes || [] });
   copyToForm(); save();
 }
@@ -1931,6 +1939,19 @@ function preflight() {
   const fl = vis.filter(e => e.type === 'flow');
   if (!fl.length || !fl.some(e => (e.text || '').trim())) add('err', '뒷면 문안이 비어 있어요');
   for (const e of fl) { Engine.fitFlow(e); if (e._overflow) add('err', '뒷면 문안이 칸을 넘쳐요 (넘친 부분은 저장되지 않아요)', [e]); }
+  // 문안끼리 맞는지: 앞면 제품명·개입수 ↔ 뒷면 [제품명]·[구성]
+  const backTxt = fl.map(e => e.text || '').join('\n'), norm = s => Engine.stripBrand(String(s || '')).replace(/[\s·.,()\[\]-]/g, '').toLowerCase();
+  const field = k => { const m = backTxt.match(new RegExp('\\[\\s*' + k + '\\s*\\]\\s*([^\\n]+)')); return m ? m[1].trim() : null; };
+  const bName = field('제품명');
+  if (bName && c.nameKo && !norm(bName).includes(norm(c.nameKo)) && !norm(c.nameKo).includes(norm(bName))) add('warn', `뒷면 [제품명] ‘${bName}’이 앞면 제품명 ‘${c.nameKo}’과 달라요`, fl);
+  const num = s => { const m = String(s || '').match(/(\d+)\s*(개|매|입|ea|pcs|p\b|세트|롤|장)/i); return m ? +m[1] : null; };
+  const bQty = field('구성'), qf = num(c.qty), qb = num(bQty);
+  if (qf != null && qb != null && qf !== qb) add('warn', `개입수가 앞면(${c.qty})과 뒷면 [구성](${bQty})에서 달라요`, fl);
+  if (backTxt.trim()) {
+    const need = [['제조국', /제조국|원산지/], ['제조원·수입원·판매원', /제조원|제조사|수입원|판매원|수입·판매원|수입판매원/], ['소비자상담', /소비자\s*상담|고객\s*센터|상담실/]];
+    const miss = need.filter(([, re]) => !re.test(backTxt)).map(([n]) => n);
+    if (miss.length) add('warn', `보통 들어가는 표시 항목이 안 보여요: ${miss.join(', ')}`, fl);
+  }
   // 바코드
   const bars = vis.filter(e => e.role === 'barcode');
   if (!bars.length) add('err', '바코드가 없어요');
@@ -1972,6 +1993,21 @@ function openPF() {
   $('pf').classList.add('on'); updPFBadge(list);
 }
 function updPFBadge(list) { list = list || preflight(); const n = list.filter(i => i.lv === 'err').length, w = list.filter(i => i.lv === 'warn').length; const b = $('bPF'); if (b) { b.textContent = n ? `검수 · 문제 ${n}` : w ? `검수 · 확인 ${w}` : '검수 ✓'; b.className = n ? 'pfbad' : w ? 'pfwarn' : 'pfok'; } }
+// 인쇄 정보 레이어: 칼선 바깥 모서리 재단 표시 + 작업 정보 한 줄
+function printMarks() {
+  const a = S.a, b = a.bbox, bl = 3, off = 3, len = 6, t = 0.1, M = [];
+  const x0 = b.x0 - bl, y0 = b.y0 - bl, x1 = b.x1 + bl, y1 = b.y1 + bl, R = (x, y, w, h) => M.push({ id: 'pm' + M.length, type: 'rect', layer: 'print', x, y, w, h, fill: 'black' });
+  for (const [cx, sx] of [[x0, -1], [x1, 1]]) for (const [cy, sy] of [[y0, -1], [y1, 1]]) {
+    R(sx < 0 ? cx - off - len : cx + off, cy - t / 2, len, t);   // 가로 표시
+    R(cx - t / 2, sy < 0 ? cy - off - len : cy + off, t, len);   // 세로 표시
+  }
+  const d = new Date(), ds = `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
+  const size = `${a.W.toFixed(0)}×${a.D.toFixed(0)}×${a.H.toFixed(0)}mm`;
+  const info = `AKEIBY · ${S.copy.nameKo || '(제품명)'} · 단상자 ${size} · 별색 ${BRAND.colors.navy.label || 'PANTONE 2736 C'}${S.spot ? ' (별색 출력)' : ' (CMYK 출력)'} · 바코드 ${S.copy.barcode || '-'} · ${ds}`;
+  const ty = y1 + off + 5 <= S.g.pageH - 2 ? y1 + off + 3 : Math.max(2, y0 - off - 6);
+  M.push({ id: 'pminfo', type: 'text', layer: 'print', x: x0, y: ty, size: 6 * PT, font: 'pt-m', fill: 'black', text: info });
+  return M;
+}
 async function exportFile(ext) {
   if (!S.g) return;
   formToCopy();
@@ -1979,7 +2015,7 @@ async function exportFile(ext) {
   const errs = preflight().filter(i => i.lv === 'err');
   if (errs.length && !(await ask(`검수에서 고쳐야 할 문제가 ${errs.length}개 있어요.\n· ${errs.map(i => i.msg).join('\n· ')}\n그래도 저장할까요?`))) { openPF(); return; }
   try {
-    const els = S.els.map(e => e.type === 'image' ? { ...e, bytes: unb64(e.b64) } : e);
+    const els = S.els.map(e => e.type === 'image' ? { ...e, bytes: unb64(e.b64) } : e).concat(S.marks !== false ? printMarks() : []);
     // .ai = 글자 그대로(일러스트레이터에서 수정 가능, 폰트 포함) · 인쇄용 PDF = 글자 윤곽선
     let live = null;
     if (ext === 'ai') {
@@ -2102,9 +2138,9 @@ $('bPng').onclick = async () => {
 };
 $('bSave').onclick = () => download(baseName() + '_작업파일.json', JSON.stringify(project()), 'application/json');
 $('bOpen').onclick = () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,application/json'; i.onchange = async () => { try { await loadProject(JSON.parse(await i.files[0].text())); toast('작업파일을 열었어요'); } catch (e) { toast('열지 못했어요: ' + e.message); } }; i.click(); };
-function project() { return { v: 2, url: ($('slUrl') || {}).value || '', lkNo: ($('lkNo') || {}).value || '', file: S.file ? { name: S.file.name, b64: b64(S.file.bytes) } : null, copy: S.copy, spot: S.spot, els: S.els, roles: S.a ? S.a.cols.map(c => c.role) : null }; }
+function project() { return { v: 2, url: ($('slUrl') || {}).value || '', lkNo: ($('lkNo') || {}).value || '', file: S.file ? { name: S.file.name, b64: b64(S.file.bytes) } : null, copy: S.copy, spot: S.spot, marks: S.marks, els: S.els, roles: S.a ? S.a.cols.map(c => c.role) : null }; }
 async function loadProject(p) {
-  S.copy = Object.assign(S.copy, p.copy || {}); S.spot = !!p.spot; copyToForm();
+  S.copy = Object.assign(S.copy, p.copy || {}); S.spot = !!p.spot; S.marks = p.marks !== false; copyToForm();
   if ($('slUrl')) { $('slUrl').value = p.url || ''; $('lkNo').value = p.lkNo || ''; }
   S.els = p.els || [];
   if (p.file) { await setDie(p.file.name, unb64(p.file.b64), false); if (p.roles) p.roles.forEach((r, i) => { if (S.a.cols[i]) S.a.cols[i].role = r; }); dieInfo(); }
