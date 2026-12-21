@@ -71,6 +71,7 @@ table.roles select{padding:4px 6px;font-size:12px}
 .icgrid svg{width:100%;height:100%}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw}
 #toast.on{opacity:1}
+#sepView{border:1px solid #d9dce5;border-radius:8px;padding:6px 8px;font:inherit;font-size:13px;background:#fff}
 #pf{position:fixed;right:18px;top:120px;width:340px;max-height:70vh;overflow:auto;background:var(--panel);border-radius:12px;box-shadow:0 10px 30px #0003;padding:12px;display:none;z-index:7}
 #pf.on{display:block}
 .pfh{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
@@ -179,6 +180,8 @@ table.roles select{padding:4px 6px;font-size:12px}
     <label class="filebtn">식품용 마크 등 다른 마크 올리기<input type="file" id="fFood" accept=".eps,.ai,.pdf,.png,.jpg,.jpeg" hidden></label>
     <div class="ok" style="margin-top:10px"><b>팬톤 표기</b> · 블루 = PANTONE 2736 C (C100 M85 Y0 K10)<br>칼선 밖에 팬톤 칩과 ‘2736C’ 표기가 항상 들어가요.</div>
     <label class="chk"><input type="checkbox" id="cSpot"> 블루를 별색(PANTONE 2736 C)으로 출력</label>
+    <label class="chk"><input type="checkbox" id="cOp" checked> 검정(K100) 글자·바코드 오버프린트 <span class="note">(판이 어긋나도 흰 틈이 안 생겨요)</span></label>
+    <label class="chk"><input type="checkbox" id="cGlue"> 풀칠 자리 비우기 <span class="note">(접착 면 무인쇄)</span></label>
     <label class="chk"><input type="checkbox" id="cMarks" checked> PDF·ai에 재단 표시와 작업 정보 넣기 <span class="note">(‘인쇄 정보’ 레이어로 따로)</span></label>
   </section>
   <section class="step" style="border:0">
@@ -192,7 +195,7 @@ table.roles select{padding:4px 6px;font-size:12px}
   <div id="empty"><div><strong>칼선 PDF부터 올려주세요</strong>칼선을 읽으면 면 구성을 찾아 아케이라인 디자인을 바로 앉혀요.</div></div>
   <div id="tools" hidden>
     <button data-add="text">＋ 텍스트</button><button data-add="logo">＋ 로고</button><button data-add="icon">＋ 아이콘</button><button data-add="rect">＋ 사각형</button><button data-add="box">＋ 표시 영역</button>
-    <button id="bPF">검수</button><button id="b3d">3D 보기</button><button id="bCut">칼선 숨기기</button><button id="bShowAll">숨긴 요소 보이기</button><button id="bUndo" title="실행 취소 (⌘Z)">↶</button><button id="bRedo" title="다시 실행 (⇧⌘Z)">↷</button><button id="bHelp" title="단축키 (?)" onclick="document.getElementById('hp').classList.toggle('on')">?</button><button id="bInsp" class="insp">속성</button>
+    <select id="sepView" title="분판 미리보기" aria-label="분판 미리보기"><option value="">컬러</option><option value="c">C 판</option><option value="m">M 판</option><option value="y">Y 판</option><option value="k">K 판</option><option value="s">별색 판</option></select><button id="bPF">검수</button><button id="b3d">3D 보기</button><button id="bCut">칼선 숨기기</button><button id="bShowAll">숨긴 요소 보이기</button><button id="bUndo" title="실행 취소 (⌘Z)">↶</button><button id="bRedo" title="다시 실행 (⇧⌘Z)">↷</button><button id="bHelp" title="단축키 (?)" onclick="document.getElementById('hp').classList.toggle('on')">?</button><button id="bInsp" class="insp">속성</button>
   </div>
   <div id="zoomui" hidden><button id="zOut">−</button><span id="zPct">100%</span><button id="zIn">＋</button><button id="zFit">맞춤</button></div>
 </div>
@@ -203,7 +206,7 @@ table.roles select{padding:4px 6px;font-size:12px}
 <div id="pj" class="modal"><div class="mbox"><div class="v3head"><b>작업 목록</b><span class="note">이 브라우저에 자동 저장돼요 · 이름을 눌러 바꿀 수 있어요</span><button class="btn" id="pjNew">새 작업</button><button class="btn alt" id="pjClose">닫기</button></div><div id="pjList"></div></div></div>
 <div id="cdiff" class="modal"><div class="mbox" style="max-width:640px"><div class="v3head"><b>슬라이드 문안이 바뀌었어요</b><span class="note">반영하면 캔버스 글자가 바뀌어요</span></div><div id="cdList"></div><div class="row" style="margin-top:12px"><button class="btn alt" id="cdNo">지금 문안 유지</button><button class="btn" id="cdYes">바뀐 문안 반영</button></div></div></div>
 <div id="hp" class="modal"><div class="mbox" style="max-width:560px"><div class="v3head"><b>단축키와 사용법</b><button class="btn alt" id="hpClose">닫기</button></div>
-<table class="hpt"><tr><td>끌기 / 방향키</td><td>옮기기 (⇧ 5mm씩) · ⌥ 누르고 끌면 자석 끔</td></tr><tr><td>빈 곳 끌기 · ⇧클릭</td><td>여러 개 고르기</td></tr><tr><td>오른쪽 아래 점</td><td>크기 바꾸기 (여러 개면 같이)</td></tr><tr><td>글자 더블클릭</td><td>그 자리에서 고치기 (⌘Enter 적용, Esc 취소)</td></tr><tr><td>⌘Z / ⇧⌘Z</td><td>되돌리기 / 다시 실행</td></tr><tr><td>⌘C · ⌘V · ⌘D</td><td>복사 · 붙여넣기 · 복제</td></tr><tr><td>⌘G / ⇧⌘G</td><td>그룹 묶기 / 풀기 (⌥클릭으로 그룹 안 하나만)</td></tr><tr><td>⌘B</td><td>굵게</td></tr><tr><td>⌘A · Delete</td><td>모두 선택 · 지우기</td></tr><tr><td>스페이스 + 끌기 · 휠</td><td>화면 이동 · 확대</td></tr><tr><td>?</td><td>이 도움말</td></tr></table>
+<table class="hpt"><tr><td>끌기 / 방향키</td><td>옮기기 (⇧ 5mm씩) · ⌥ 누르고 끌면 자석 끔</td></tr><tr><td>빈 곳 끌기 · ⇧클릭</td><td>여러 개 고르기</td></tr><tr><td>오른쪽 아래 점</td><td>크기 바꾸기 (여러 개면 같이)</td></tr><tr><td>글자 더블클릭</td><td>그 자리에서 고치기 (⌘Enter 적용, Esc 취소)</td></tr><tr><td>⌘Z / ⇧⌘Z</td><td>되돌리기 / 다시 실행</td></tr><tr><td>⌘C · ⌘V · ⌘D</td><td>복사 · 붙여넣기 · 복제</td></tr><tr><td>⌘G / ⇧⌘G</td><td>그룹 묶기 / 풀기 (⌥클릭으로 그룹 안 하나만)</td></tr><tr><td>⌘B</td><td>굵게</td></tr><tr><td>⌘A · Delete</td><td>모두 선택 · 지우기</td></tr><tr><td>스페이스 + 끌기 · 휠</td><td>화면 이동 · 확대</td></tr><tr><td>툴바 ‘컬러’ 목록</td><td>C·M·Y·K·별색 판별로 잉크 보기</td></tr><tr><td>?</td><td>이 도움말</td></tr></table>
 <p class="note">안전 영역(하늘색 점선)은 상자 크기에 비례해요. 저장하기 전에 ‘검수’로 빠진 것이 없는지 확인하세요.</p></div></div>
 <div id="pf"><div class="pfh"><b>인쇄 전 검수</b><button id="pfClose" aria-label="닫기">×</button></div><div id="pfList"></div><p class="note">항목을 누르면 해당 요소가 선택돼요.</p></div>
 <div id="v3d"><div class="v3box"><div class="v3head"><b>3D 미리보기</b><span class="note">끌어서 돌려 보세요</span><button class="btn alt" data-v3="-32,18">기본</button><button class="btn alt" data-v3="0,0">정면</button><button class="btn alt" data-v3="180,0">뒷면</button><button class="btn alt" data-v3="-32,60">위에서</button><button class="btn alt" id="v3Mock">목업 (2개)</button><button class="btn alt" id="v3Bg">배경</button><button class="btn" id="v3Save">PNG 저장</button><button class="btn alt" id="v3Close">닫기</button></div><canvas id="v3c" width="1200" height="900"></canvas></div></div>
@@ -1051,7 +1054,7 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
 
   /* ---------------- PDF export ---------------- */
   // opt: {spot: bool}; images: el.type==='image' with el.fmt png|jpg|pdf and el.bytes (Uint8Array)
-  async function exportPDF(PDFLib, { pageW, pageH, dielineBytes, elements, brand, spot, liveText, fontBytes, fontkit }) {
+  async function exportPDF(PDFLib, { pageW, pageH, dielineBytes, elements, brand, spot, liveText, fontBytes, fontkit, overprintBlack }) {
     const { PDFDocument, PDFName, PDFOperator, PDFNumber, PDFHexString } = PDFLib;
     const doc = await PDFDocument.create();
     doc.setTitle('AKEIBY package'); doc.setCreator('AKEIBY 패키지 자동 작업기');
@@ -1086,8 +1089,11 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
             for (const r of L.line) {
               if (!r.t) continue;
               const { f, key } = await pfont(r.font);
+              const opt = overprintBlack && (L.fill || el.fill) === 'black';
+              if (opt) ops.push(op('q'), op('gs', [PDFName.of('GOP')]));
               ops.push(op('BT'), ...fillOps(L.fill || el.fill, forceSpot), op('Tf', [key, N(L.size * PT)]), op('Tc', [N(L.track / 1000 * L.size * PT)]),
                 op('Tm', [N(1), N(0), N(0), N(1), N(X(cx)), N(Y(L.y))]), op('Tj', [f.encodeText(r.t)]), op('ET'));
+              if (opt) ops.push(op('Q'));
               cx += runWidth(r.font, r.t, L.size, L.track);
             }
           }
@@ -1109,6 +1115,8 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
             continue;
           }
           if (!p.cmds.length || !p.fill) continue;
+          const opb = overprintBlack && p.fill === 'black';   // 검정(K100)은 아래 색을 뚫지 않고 겹쳐 찍기
+          if (opb) ops.push(op('q'), op('gs', [PDFName.of('GOP')]));
           ops.push(...fillOps(p.fill, forceSpot));
           for (const q of p.cmds) {
             if (q[0] === 'M') ops.push(op('m', [N(X(q[1])), N(Y(q[2]))]));
@@ -1117,6 +1125,7 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
             else ops.push(op('h'));
           }
           ops.push(op(p.eo ? 'f*' : 'f'));
+          if (opb) ops.push(op('Q'));
         }
       }
       ops.push(op('EMC'));
@@ -1135,6 +1144,8 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
     const pr = elements.filter(e => e.layer === 'print');
     if (pr.length) await layer('L3', pr, false);
     const res = page.node.Resources();
+    const gop = doc.context.register(doc.context.obj({ Type: 'ExtGState', OP: true, op: true, OPM: 1 }));
+    const eg = res.get(PDFName.of('ExtGState')); if (eg) eg.set(PDFName.of('GOP'), gop); else res.set(PDFName.of('ExtGState'), doc.context.obj({ GOP: gop }));
     res.set(PDFName.of('Properties'), doc.context.obj(pr.length ? { L0, L1, L2, L3 } : { L0, L1, L2 }));
     const cs = res.get(PDFName.of('ColorSpace'));
     if (cs) cs.set(PDFName.of('CSP'), sepCS); else res.set(PDFName.of('ColorSpace'), doc.context.obj({ CSP: sepCS }));
@@ -1217,12 +1228,12 @@ function dieInfo() {
 const CF = { cKo: 'nameKo', cEn: 'nameEn', cQty: 'qty', cBack: 'back', cBar: 'barcode', cMat: 'material', cSub: 'materialSub' };
 function copyToForm() {
   for (const [i, k] of Object.entries(CF)) $(i).value = S.copy[k] || (k === 'material' ? '종이' : '');
-  $('cRec').checked = S.copy.recycle !== false; $('cSpot').checked = !!S.spot; $('cMarks').checked = S.marks !== false;
+  $('cRec').checked = S.copy.recycle !== false; $('cSpot').checked = !!S.spot; $('cMarks').checked = S.marks !== false; $('cOp').checked = S.op !== false; $('cGlue').checked = !!S.glueBlank;
   $('notes').innerHTML = (S.copy.notes || []).length ? '<label>슬라이드 메모</label>' + S.copy.notes.map(n => `<div class="note memo">${esc(n)}</div>`).join('') : '';
   barState();
 }
-function formToCopy() { for (const [i, k] of Object.entries(CF)) S.copy[k] = $(i).value; S.copy.recycle = $('cRec').checked; S.spot = $('cSpot').checked; S.marks = $('cMarks').checked; }
-Object.keys(CF).concat(['cRec', 'cSpot', 'cMarks']).forEach(i => $(i).addEventListener('input', () => { formToCopy(); barState(); save(); }));
+function formToCopy() { for (const [i, k] of Object.entries(CF)) S.copy[k] = $(i).value; S.copy.recycle = $('cRec').checked; S.spot = $('cSpot').checked; S.marks = $('cMarks').checked; S.op = $('cOp').checked; S.glueBlank = $('cGlue').checked; }
+Object.keys(CF).concat(['cRec', 'cSpot', 'cMarks', 'cOp', 'cGlue']).forEach(i => $(i).addEventListener('input', () => { formToCopy(); barState(); save(); if (['cSpot', 'cOp', 'cGlue'].includes(i) && S.g) render(); }));
 function barState() {
   const v = ($('cBar').value || '').replace(/\D/g, ''), g = v ? Engine.ean13(v) : null;
   $('barMsg').textContent = !v ? 'EAN-13 바코드 13자리(또는 앞 12자리)를 넣으면 벡터 바코드로 그려요.' : g ? `확인됨: ${g.digits}` + (v.length === 12 ? ' (마지막 체크 숫자 자동 계산)' : '') : '바코드 번호가 맞지 않아요. 13자리와 체크 숫자를 확인해 주세요.';
@@ -1550,6 +1561,17 @@ function clampAll() {
     if (dx || dy) for (const el of els) { el.x += dx; el.y += dy; }
   }
 }
+// 분판 미리보기: 판별로 잉크가 얼마나 들어가는지 (진할수록 많이)
+const PLATES = { c: ['#00a0e9', 0], m: ['#e4007f', 1], y: ['#f5d800', 2], k: ['#1a1a1a', 3], s: ['#1f3a93', -1] };
+function inkHex(fill) {
+  const col = BRAND.colors[fill]; if (!S.sep) return col.hex;
+  const [hex, idx] = PLATES[S.sep];
+  if (fill === 'black' && S.op !== false && S.sep !== 'k') return null;   // 오버프린트: 다른 판을 뚫지 않음
+  const spot = fill === 'navy' && S.spot;
+  const t = idx < 0 ? (spot ? 1 : 0) : (spot ? 0 : col.cmyk[idx]);
+  const n = parseInt(hex.slice(1), 16), mix = (v, sh) => Math.round(255 - (255 - ((v >> sh) & 255)) * t);
+  return `rgb(${mix(n, 16)},${mix(n, 8)},${mix(n, 0)})`;
+}
 function render() {
   if (!S.g) return;
   cv.innerHTML = `<rect x="0" y="0" width="${S.g.pageW}" height="${S.g.pageH}" fill="#ffffff"/>`;
@@ -1559,10 +1581,10 @@ function render() {
   for (const el of S.els) if (el.after) { const p = S.els.find(e => e.id === el.after); if (p && !p.hidden) { primsOf(p); el.y = p.y + (p.text ? p._h + (el.gap || 0) : 0); } }
   clampAll();
   for (const el of S.els) {
-    if (el.hidden) continue;
+    if (el.hidden || (S.glueBlank && el.role === 'bg' && el.panel === 'glue')) continue;
     h += `<g data-id="${esc(el.id)}"${el.lock ? ' data-lock="1"' : ''}>`;
-    if (el.type === 'image') h += `<image href="${el.preview}" x="${el.x}" y="${el.y}" width="${el.w}" height="${el.h}" preserveAspectRatio="none"/>`;
-    else for (const p of primsOf(el)) if (p.fill && p.cmds.length) h += `<path d="${Engine.toD(p.cmds)}" fill="${BRAND.colors[p.fill].hex}"${p.eo ? ' fill-rule="evenodd"' : ''}/>`;
+    if (el.type === 'image') h += `<image${S.sep ? ' opacity=".25"' : ''} href="${el.preview}" x="${el.x}" y="${el.y}" width="${el.w}" height="${el.h}" preserveAspectRatio="none"/>`;
+    else for (const p of primsOf(el)) if (p.fill && p.cmds.length) { const c = inkHex(p.fill); if (c) h += `<path d="${Engine.toD(p.cmds)}" fill="${c}"${p.eo ? ' fill-rule="evenodd"' : ''}/>`; }
     if (el.type === 'flow') h += `<rect x="${el.x}" y="${el.y}" width="${el.w}" height="${el.h}" fill="transparent" stroke="${el._overflow ? '#f2652a' : 'none'}" stroke-width="0.4" stroke-dasharray="2 1"/>`;
     if (!el.lock) { const b = Engine.elBox(el, BRAND); h += `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="transparent"/>`; }
     h += '</g>';
@@ -1981,7 +2003,7 @@ function preflight() {
   if (outside.length) add('warn', `안전 영역 밖에 걸친 요소가 ${outside.length}개 있어요`, outside);
   // 글자 크기
   const tiny = vis.filter(e => e.type === 'text' && !e.role && e.size < 7 * PT - 1e-6);
-  if (tiny.length) add('warn', `7pt보다 작은 제목 글자가 ${tiny.length}개 있어요 (가장 작은 것 ${(Math.min(...tiny.map(e => e.size)) / PT).toFixed(1)}pt)`, tiny);
+  if (tiny.length) add(Engine.safe(a).k < 0.8 ? 'info' : 'warn', `7pt보다 작은 제목 글자가 ${tiny.length}개 있어요 (가장 작은 것 ${(Math.min(...tiny.map(e => e.size)) / PT).toFixed(1)}pt)`, tiny);
   for (const e of fl) if (e.size < 6 * PT - 1e-6) add('warn', `뒷면 문안이 ${(e.size / PT).toFixed(1)}pt예요 (작은 상자용)`, [e]);
   // 겹침: 글자끼리, 글자와 아이콘
   const T = vis.filter(e => e.type === 'text' || e.type === 'flow'), G = vis.filter(e => ['icon', 'barcode', 'recycle', 'vec', 'image', 'logo'].includes(e.type) && !freeEl(e));
@@ -1989,6 +2011,8 @@ function preflight() {
   const ov = new Set();
   for (const t of T) { const p = Engine.elBox(t, BRAND); for (const g of [...G, ...T]) { if (g === t || (g.after === t.id || t.after === g.id)) continue; if (hit(p, Engine.elBox(g, BRAND))) { ov.add(t); ov.add(g); } } }
   if (ov.size) add('warn', '글자가 다른 요소와 겹쳐 있어요', [...ov]);
+  if (!S.glueBlank && vis.some(e => e.role === 'bg' && e.panel === 'glue')) add('info', '풀칠 자리에 바탕색이 들어가 있어요. 접착이 약해질 수 있어 보통 비워요 (3단계 ‘풀칠 자리 비우기’)');
+  if (S.op === false && vis.some(e => !e.hidden && ['text', 'flow', 'barcode', 'recycle'].includes(e.type) && (e.fill === 'black' || e.type === 'barcode'))) add('info', '검정 오버프린트가 꺼져 있어요. 작은 검정 글자·바코드는 판이 어긋나면 흰 테두리가 생길 수 있어요');
   const hid = S.els.filter(e => e.hidden).length; if (hid) add('info', `숨긴 요소가 ${hid}개 있어요 (저장할 때 빠져요)`);
   if (!out.some(i => i.lv !== 'info')) out.unshift({ lv: 'ok', msg: '문제 없어요. 바로 저장해도 돼요', ids: [] });
   return out;
@@ -2010,7 +2034,7 @@ function printMarks() {
   }
   const d = new Date(), ds = `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
   const size = `${a.W.toFixed(0)}×${a.D.toFixed(0)}×${a.H.toFixed(0)}mm`;
-  const info = `AKEIBY · ${S.copy.nameKo || '(제품명)'} · 단상자 ${size} · 별색 ${BRAND.colors.navy.label || 'PANTONE 2736 C'}${S.spot ? ' (별색 출력)' : ' (CMYK 출력)'} · 바코드 ${S.copy.barcode || '-'} · ${ds}`;
+  const info = `AKEIBY · ${S.copy.nameKo || '(제품명)'} · 단상자 ${size} · 별색 ${BRAND.colors.navy.label || 'PANTONE 2736 C'}${S.spot ? ' (별색 출력)' : ' (CMYK 출력)'} · 바코드 ${S.copy.barcode || '-'} · v${S.rev || 1} · ${ds}`;
   const ty = y1 + off + 5 <= S.g.pageH - 2 ? y1 + off + 3 : Math.max(2, y0 - off - 6);
   M.push({ id: 'pminfo', type: 'text', layer: 'print', x: x0, y: ty, size: 6 * PT, font: 'pt-m', fill: 'black', text: info });
   return M;
@@ -2022,7 +2046,8 @@ async function exportFile(ext) {
   const errs = preflight().filter(i => i.lv === 'err');
   if (errs.length && !(await ask(`검수에서 고쳐야 할 문제가 ${errs.length}개 있어요.\n· ${errs.map(i => i.msg).join('\n· ')}\n그래도 저장할까요?`))) { openPF(); return; }
   try {
-    const els = S.els.map(e => e.type === 'image' ? { ...e, bytes: unb64(e.b64) } : e).concat(S.marks !== false ? printMarks() : []);
+    S.rev = (S.rev || 0) + 1;   // 저장할 때마다 수정 차수 +1
+    const els = S.els.map(e => e.type === 'image' ? { ...e, bytes: unb64(e.b64) } : e).filter(e => !(S.glueBlank && e.role === 'bg' && e.panel === 'glue')).concat(S.marks !== false ? printMarks() : []);
     // .ai = 글자 그대로(일러스트레이터에서 수정 가능, 폰트 포함) · 인쇄용 PDF = 글자 윤곽선
     let live = null;
     if (ext === 'ai') {
@@ -2030,8 +2055,9 @@ async function exportFile(ext) {
       try { live = { liveText: true, fontBytes: await liveFonts(), fontkit: window.fontkit }; if (!live.fontkit) throw new Error('fontkit'); }
       catch (er) { live = null; toast('폰트를 받지 못해 글자를 윤곽선으로 저장해요', 5000); }
     } else toast('PDF 만드는 중…', 10000);
-    const pdf = await Engine.exportPDF(PDFLib, { pageW: S.g.pageW, pageH: S.g.pageH, dielineBytes: S.file.bytes.slice(), elements: els, brand: BRAND, spot: S.spot, ...(live || {}) });
-    download(baseName() + '.' + ext, pdf, ext === 'ai' ? 'application/postscript' : 'application/pdf');
+    const pdf = await Engine.exportPDF(PDFLib, { pageW: S.g.pageW, pageH: S.g.pageH, dielineBytes: S.file.bytes.slice(), elements: els, brand: BRAND, spot: S.spot, overprintBlack: S.op !== false, ...(live || {}) });
+    download(baseName() + '_v' + S.rev + '.' + ext, pdf, ext === 'ai' ? 'application/postscript' : 'application/pdf');
+    toast(`v${S.rev}로 저장했어요`, 2500); save();
   } catch (e) { toast('PDF를 만들지 못했어요: ' + e.message, 6000); }
 }
 $('bPdf').onclick = () => exportFile('pdf');
@@ -2140,6 +2166,7 @@ function save3D() {
   cv3.addEventListener('pointermove', e => { if (!dr || V3.mode === 'mock') return; V3.yaw = dr.yaw + (e.clientX - dr.x) * 0.5; V3.pitch = Math.max(-80, Math.min(80, dr.pitch + (e.clientY - dr.y) * 0.4)); draw3D(); });
   cv3.addEventListener('pointerup', () => { dr = null; });
   $('b3d').onclick = open3D;
+  $('sepView').onchange = e => { S.sep = e.target.value || null; render(); };
   $('bProj').onclick = openProjects; $('pjNew').onclick = newProject; $('pjClose').onclick = () => $('pj').classList.remove('on');
   $('hpClose').onclick = () => $('hp').classList.remove('on');
   $('bPF').onclick = () => $('pf').classList.contains('on') ? $('pf').classList.remove('on') : openPF();
@@ -2172,9 +2199,9 @@ $('bPng').onclick = async () => {
 };
 $('bSave').onclick = () => download(baseName() + '_작업파일.json', JSON.stringify(project()), 'application/json');
 $('bOpen').onclick = () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,application/json'; i.onchange = async () => { try { await loadProject(JSON.parse(await i.files[0].text())); toast('작업파일을 열었어요'); } catch (e) { toast('열지 못했어요: ' + e.message); } }; i.click(); };
-function project() { return { v: 2, url: ($('slUrl') || {}).value || '', lkNo: ($('lkNo') || {}).value || '', file: S.file ? { name: S.file.name, b64: b64(S.file.bytes) } : null, copy: S.copy, spot: S.spot, marks: S.marks, els: S.els, roles: S.a ? S.a.cols.map(c => c.role) : null }; }
+function project() { return { v: 2, url: ($('slUrl') || {}).value || '', lkNo: ($('lkNo') || {}).value || '', file: S.file ? { name: S.file.name, b64: b64(S.file.bytes) } : null, copy: S.copy, spot: S.spot, marks: S.marks, op: S.op, glueBlank: S.glueBlank, rev: S.rev || 0, els: S.els, roles: S.a ? S.a.cols.map(c => c.role) : null }; }
 async function loadProject(p) {
-  S.copy = Object.assign(S.copy, p.copy || {}); S.spot = !!p.spot; S.marks = p.marks !== false; copyToForm();
+  S.copy = Object.assign(S.copy, p.copy || {}); S.spot = !!p.spot; S.marks = p.marks !== false; S.op = p.op !== false; S.glueBlank = !!p.glueBlank; S.rev = p.rev || 0; copyToForm();
   if ($('slUrl')) { $('slUrl').value = p.url || ''; $('lkNo').value = p.lkNo || ''; }
   S.els = p.els || [];
   if (p.file) { await setDie(p.file.name, unb64(p.file.b64), false); if (p.roles) p.roles.forEach((r, i) => { if (S.a.cols[i]) S.a.cols[i].role = r; }); dieInfo(); }
