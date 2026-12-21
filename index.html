@@ -1153,6 +1153,17 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
     res.set(PDFName.of('Properties'), doc.context.obj(pr.length ? { L0, L1, L2, L3 } : { L0, L1, L2 }));
     const cs = res.get(PDFName.of('ColorSpace'));
     if (cs) cs.set(PDFName.of('CSP'), sepCS); else res.set(PDFName.of('ColorSpace'), doc.context.obj({ CSP: sepCS }));
+    // 넣은 글꼴 이름을 정확한 PostScript 이름으로 (라이브러리가 붙이는 임의 숫자 제거 → 일러스트레이터가 설치된 Pretendard와 바로 연결)
+    for (const k of Object.keys(pfonts)) {
+      const { f } = pfonts[k];
+      try {
+        await f.embed();
+        const ps = (f.embedder && f.embedder.font && f.embedder.font.postscriptName) || null; if (!ps) continue;
+        const t0 = doc.context.lookup(f.ref); t0.set(PDFName.of('BaseFont'), PDFName.of(ps));
+        const ds = t0.lookup(PDFName.of('DescendantFonts')); const d0 = ds && ds.lookup(0);
+        if (d0) { d0.set(PDFName.of('BaseFont'), PDFName.of(ps)); const fd = d0.lookup(PDFName.of('FontDescriptor')); if (fd) fd.set(PDFName.of('FontName'), PDFName.of(ps)); }
+      } catch (er) { }
+    }
     const Ls = pr.length ? [L0, L1, L2, L3] : [L0, L1, L2];
     doc.catalog.set(PDFName.of('OCProperties'), doc.context.obj({ OCGs: Ls, D: { Order: Ls, ON: Ls } }));
     return await doc.save();
