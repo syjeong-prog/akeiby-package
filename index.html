@@ -56,7 +56,12 @@ table.roles select{padding:4px 6px;font-size:12px}
 .chk{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--ink);margin:6px 0}
 #stage{position:relative;overflow:hidden;background:light-dark(#e6e8ef,#0f1117)}
 #cv{width:100%;height:100%;display:block;touch-action:none}
-#tools{position:absolute;left:12px;top:12px;display:flex;gap:6px;flex-wrap:wrap}
+#tools{position:absolute;left:12px;right:12px;top:12px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;pointer-events:none}
+#tools>*{pointer-events:auto}
+.addw{position:relative}
+.addm{display:none;position:absolute;top:40px;left:0;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px;box-shadow:0 8px 24px #0002;z-index:5;flex-direction:column;gap:4px;min-width:120px}
+.addm.on{display:flex}
+.addm button{text-align:left;border:0 !important}
 #tools button,#zoomui button{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;min-height:36px;font-size:13px}
 #zoomui{position:absolute;right:12px;bottom:12px;display:flex;gap:6px;align-items:center}
 #zoomui span{background:var(--panel);border-radius:8px;padding:6px 8px;font-size:12px;border:1px solid var(--line)}
@@ -71,7 +76,7 @@ table.roles select{padding:4px 6px;font-size:12px}
 .icgrid svg{width:100%;height:100%}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw}
 #toast.on{opacity:1}
-#sepView{border:1px solid #d9dce5;border-radius:8px;padding:6px 8px;font:inherit;font-size:13px;background:#fff}
+#sepView{width:auto !important;flex:none;border:1px solid #d9dce5;border-radius:8px;padding:6px 8px;font:inherit;font-size:13px;background:#fff;min-height:36px}
 #pf{position:fixed;right:18px;top:120px;width:340px;max-height:70vh;overflow:auto;background:var(--panel);border-radius:12px;box-shadow:0 10px 30px #0003;padding:12px;display:none;z-index:7}
 #pf.on{display:block}
 .pfh{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
@@ -111,7 +116,8 @@ table.roles select{padding:4px 6px;font-size:12px}
 #dlg>div{background:var(--panel);border-radius:12px;padding:18px;max-width:420px;width:92vw}
 #dlg p{margin:0 0 14px;white-space:pre-line}
 .inl{position:fixed;z-index:9;border:2px solid #f2652a;border-radius:6px;padding:4px 6px;font-family:inherit;background:#fff;box-shadow:0 6px 20px #0003;resize:both;line-height:1.3}
-@media(max-width:1100px){#main{grid-template-columns:290px minmax(0,1fr)}aside.r{position:absolute;right:0;top:56px;bottom:0;width:280px;z-index:3;display:none}aside.r.on{display:block}}
+#bInsp{display:none}
+@media(max-width:1100px){#bInsp{display:inline-block}#main{grid-template-columns:290px minmax(0,1fr)}aside.r{position:absolute;right:0;top:56px;bottom:0;width:280px;z-index:3;display:none}aside.r.on{display:block}}
 </style>
 <div id="app">
 <header>
@@ -194,8 +200,8 @@ table.roles select{padding:4px 6px;font-size:12px}
   <svg id="cv" xmlns="http://www.w3.org/2000/svg"></svg>
   <div id="empty"><div><strong>칼선 PDF부터 올려주세요</strong>칼선을 읽으면 면 구성을 찾아 아케이라인 디자인을 바로 앉혀요.</div></div>
   <div id="tools" hidden>
-    <button data-add="text">＋ 텍스트</button><button data-add="logo">＋ 로고</button><button data-add="icon">＋ 아이콘</button><button data-add="rect">＋ 사각형</button><button data-add="box">＋ 표시 영역</button>
-    <select id="sepView" title="분판 미리보기" aria-label="분판 미리보기"><option value="">컬러</option><option value="c">C 판</option><option value="m">M 판</option><option value="y">Y 판</option><option value="k">K 판</option><option value="s">별색 판</option></select><button id="bPF">검수</button><button id="b3d">3D 보기</button><button id="bCut">칼선 숨기기</button><button id="bShowAll">숨긴 요소 보이기</button><button id="bUndo" title="실행 취소 (⌘Z)">↶</button><button id="bRedo" title="다시 실행 (⇧⌘Z)">↷</button><button id="bHelp" title="단축키 (?)" onclick="document.getElementById('hp').classList.toggle('on')">?</button><button id="bInsp" class="insp">속성</button>
+    <span class="addw"><button id="bAdd" aria-haspopup="true">＋ 추가</button><span class="addm" id="addMenu"><button data-add="text">텍스트</button><button data-add="logo">로고</button><button data-add="icon">아이콘</button><button data-add="rect">사각형</button><button data-add="box">표시 영역</button></span></span>
+    <select id="sepView" title="분판 미리보기" aria-label="분판 미리보기"><option value="">컬러</option><option value="c">C 판</option><option value="m">M 판</option><option value="y">Y 판</option><option value="k">K 판</option><option value="s">별색 판</option></select><button id="bPF">검수</button><button id="b3d">3D 보기</button><button id="bCut" title="칼선 숨기기/보이기">칼선 숨기기</button><button id="bShowAll" title="숨긴 요소 모두 보이기">숨긴 요소</button><button id="bUndo" title="실행 취소 (⌘Z)">↶</button><button id="bRedo" title="다시 실행 (⇧⌘Z)">↷</button><button id="bHelp" title="단축키 (?)" onclick="document.getElementById('hp').classList.toggle('on')">?</button><button id="bInsp" class="insp">속성</button>
   </div>
   <div id="zoomui" hidden><button id="zOut">−</button><span id="zPct">100%</span><button id="zIn">＋</button><button id="zFit">맞춤</button></div>
 </div>
@@ -1177,6 +1183,8 @@ const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 /* ---------- boot ---------- */
 (async () => {
   try {
+    // 스크립트 전체가 먼저 준비된 뒤에 시작 (저장된 작업 되살리기가 아래 정의들을 쓰므로)
+    await new Promise(r => setTimeout(r, 0));
     // pdf.js worker straight from the CDN (works inside claude.ai and as a local file; pdf.js falls back to an in-page worker by itself)
     pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
     if (!BRAND) BRAND = await (await fetch('brand.json')).json();
@@ -1496,10 +1504,12 @@ $('bSync').onclick = () => { syncCopy(); toast('문안·바코드·마크를 반
 const cv = $('cv');
 let gArt, gCut, gSel;
 function fit() {
-  const a = S.a, b = a.bbox, m = 15;
-  S.vb = { x: b.x0 - m, y: b.y0 - m, w: b.x1 - b.x0 + 2 * m + 40, h: b.y1 - b.y0 + 2 * m };
-  const r = cv.getBoundingClientRect(), ar = r.width / Math.max(1, r.height);
-  if (S.vb.w / S.vb.h < ar) { const w = S.vb.h * ar; S.vb.x -= (w - S.vb.w) / 2; S.vb.w = w; } else { const h = S.vb.w / ar; S.vb.y -= (h - S.vb.h) / 2; S.vb.h = h; }
+  // 위 툴바(60px)와 아래 확대 버튼(60px)을 피해서 가운데 맞춤
+  const a = S.a, b = a.bbox, m = 8, r = cv.getBoundingClientRect(), T = 60, Bm = 60;
+  const cw = b.x1 - b.x0 + 2 * m + 30, ch = b.y1 - b.y0 + 2 * m, aw = Math.max(50, r.width), ah = Math.max(50, r.height - T - Bm);
+  const s = Math.min(aw / cw, ah / ch);
+  S.vb = { w: r.width / s, h: r.height / s };
+  S.vb.x = b.x0 - m - (aw / s - cw) / 2; S.vb.y = b.y0 - m - T / s - (ah / s - ch) / 2;
   setVB();
 }
 function setVB() { const v = S.vb; if (!v) return; cv.setAttribute('viewBox', `${v.x} ${v.y} ${v.w} ${v.h}`); const r = cv.getBoundingClientRect(); $('zPct').textContent = Math.round(r.width / v.w / 3.78 * 100) + '%'; drawSel(); }
@@ -2173,6 +2183,9 @@ function save3D() {
   cv3.addEventListener('pointermove', e => { if (!dr || V3.mode === 'mock') return; V3.yaw = dr.yaw + (e.clientX - dr.x) * 0.5; V3.pitch = Math.max(-80, Math.min(80, dr.pitch + (e.clientY - dr.y) * 0.4)); draw3D(); });
   cv3.addEventListener('pointerup', () => { dr = null; });
   $('b3d').onclick = open3D;
+  $('bAdd').onclick = e => { e.stopPropagation(); $('addMenu').classList.toggle('on'); };
+  document.addEventListener('click', e => { if (!e.target.closest('.addw')) $('addMenu').classList.remove('on'); });
+  $('addMenu').addEventListener('click', e => { if (e.target.dataset.add) setTimeout(() => $('addMenu').classList.remove('on'), 0); });
   $('sepView').onchange = e => { S.sep = e.target.value || null; render(); };
   $('bProj').onclick = openProjects; $('pjNew').onclick = newProject; $('pjClose').onclick = () => $('pj').classList.remove('on');
   $('hpClose').onclick = () => $('hp').classList.remove('on');
