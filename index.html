@@ -71,10 +71,27 @@ table.roles select{padding:4px 6px;font-size:12px}
 .icgrid svg{width:100%;height:100%}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw}
 #toast.on{opacity:1}
+#pf{position:fixed;right:18px;top:120px;width:340px;max-height:70vh;overflow:auto;background:var(--panel);border-radius:12px;box-shadow:0 10px 30px #0003;padding:12px;display:none;z-index:7}
+#pf.on{display:block}
+.pfh{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.pfh button{border:0;background:none;font-size:20px;cursor:pointer}
+.pfi{display:flex;gap:8px;align-items:flex-start;width:100%;text-align:left;border:0;background:#f4f5f8;border-radius:8px;padding:8px 10px;margin:0 0 6px;font:inherit;font-size:13px;cursor:pointer;line-height:1.4}
+.pfi:disabled{cursor:default}
+.pfi span{font-weight:700;min-width:12px}
+.pfi.err span{color:#d93a2b}.pfi.warn span{color:#e08a00}.pfi.ok span{color:#1d9a55}.pfi.info span{color:#6b7280}
+#bPF.pfbad{background:#fde8e5;color:#b3261e}#bPF.pfwarn{background:#fff3d6;color:#8a5a00}#bPF.pfok{background:#e3f6ea;color:#1d7a45}
+#v3d{position:fixed;inset:0;background:#0009;display:none;place-items:center;z-index:8}
+#v3d.on{display:grid}
+.v3box{background:var(--panel);border-radius:14px;padding:12px;width:min(94vw,980px)}
+.v3head{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+.v3head b{margin-right:4px}.v3head .note{margin-right:auto}
+.v3head .btn{width:auto;padding:6px 10px;font-size:13px}
+#v3c{width:100%;height:auto;border-radius:10px;cursor:grab;touch-action:none;display:block}
 #dlg{position:fixed;inset:0;background:#0008;display:none;place-items:center;z-index:9}
 #dlg.on{display:grid}
 #dlg>div{background:var(--panel);border-radius:12px;padding:18px;max-width:420px;width:92vw}
-#dlg p{margin:0 0 14px}
+#dlg p{margin:0 0 14px;white-space:pre-line}
+.inl{position:fixed;z-index:9;border:2px solid #f2652a;border-radius:6px;padding:4px 6px;font-family:inherit;background:#fff;box-shadow:0 6px 20px #0003;resize:both;line-height:1.3}
 @media(max-width:1100px){#main{grid-template-columns:290px minmax(0,1fr)}aside.r{position:absolute;right:0;top:56px;bottom:0;width:280px;z-index:3;display:none}aside.r.on{display:block}}
 </style>
 <div id="app">
@@ -155,7 +172,7 @@ table.roles select{padding:4px 6px;font-size:12px}
   <div id="empty"><div><strong>칼선 PDF부터 올려주세요</strong>칼선을 읽으면 면 구성을 찾아 아케이라인 디자인을 바로 앉혀요.</div></div>
   <div id="tools" hidden>
     <button data-add="text">＋ 텍스트</button><button data-add="logo">＋ 로고</button><button data-add="icon">＋ 아이콘</button><button data-add="rect">＋ 사각형</button><button data-add="box">＋ 표시 영역</button>
-    <button id="bCut">칼선 숨기기</button><button id="bShowAll">숨긴 요소 보이기</button><button id="bUndo" title="실행 취소 (⌘Z)">↶</button><button id="bRedo" title="다시 실행 (⇧⌘Z)">↷</button><button id="bInsp" class="insp">속성</button>
+    <button id="bPF">검수</button><button id="b3d">3D 보기</button><button id="bCut">칼선 숨기기</button><button id="bShowAll">숨긴 요소 보이기</button><button id="bUndo" title="실행 취소 (⌘Z)">↶</button><button id="bRedo" title="다시 실행 (⇧⌘Z)">↷</button><button id="bInsp" class="insp">속성</button>
   </div>
   <div id="zoomui" hidden><button id="zOut">−</button><span id="zPct">100%</span><button id="zIn">＋</button><button id="zFit">맞춤</button></div>
 </div>
@@ -163,6 +180,8 @@ table.roles select{padding:4px 6px;font-size:12px}
 </div>
 </div>
 <div id="toast"></div>
+<div id="pf"><div class="pfh"><b>인쇄 전 검수</b><button id="pfClose" aria-label="닫기">×</button></div><div id="pfList"></div><p class="note">항목을 누르면 해당 요소가 선택돼요.</p></div>
+<div id="v3d"><div class="v3box"><div class="v3head"><b>3D 미리보기</b><span class="note">끌어서 돌려 보세요</span><button class="btn alt" data-v3="-32,18">기본</button><button class="btn alt" data-v3="0,0">정면</button><button class="btn alt" data-v3="180,0">뒷면</button><button class="btn alt" data-v3="-32,60">위에서</button><button class="btn alt" id="v3Bg">배경</button><button class="btn" id="v3Save">PNG 저장</button><button class="btn alt" id="v3Close">닫기</button></div><canvas id="v3c" width="1200" height="900"></canvas></div></div>
 <div id="dlg"><div><p id="dlgMsg"></p><div class="row"><button class="btn alt" id="dlgNo">취소</button><button class="btn" id="dlgYes">진행</button></div></div></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -956,7 +975,7 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
     }
     if (a.lid) {
       const w = (a.lid.x1 - a.lid.x0) * .4, h = w * LR;
-      E.push({ id: id(), type: 'logo', x: (a.lid.x0 + a.lid.x1) / 2 - w / 2, y: (a.lid.y0 + a.lid.y1) / 2 - h / 2, w, fill: 'white', rot: 180 });
+      E.push({ id: id(), type: 'logo', x: (a.lid.x0 + a.lid.x1) / 2 - w / 2, y: (a.lid.y0 + a.lid.y1) / 2 - h / 2, w, fill: 'white', rot: ({ front: 0, back: 180, right: 90, left: 270 })[a.lid.on] || 0 });   // 접었을 때 앞에서 바로 읽히게
     }
     if (a.bottom && BAR_BOTTOM) {
       // 아랫면 바코드: 안전 영역 가운데, 폭에 맞춰 (최대 90%), 높이가 모자라면 막대를 줄임
@@ -1493,6 +1512,7 @@ function render() {
     gCut.innerHTML = c;
   }
   drawSel();
+  clearTimeout(S._pft); S._pft = setTimeout(() => { try { updPFBadge(); if ($('pf').classList.contains('on')) openPF(); } catch (e) { } }, 400);
 }
 S.sels = [];
 function setSel(ids) { S.sels = ids.filter(Boolean); S.sel = S.sels[S.sels.length - 1] || null; }
@@ -1561,6 +1581,10 @@ cv.addEventListener('pointerdown', e => {
   }
   const g = e.target.closest && e.target.closest('g[data-id]');
   const hit = g && S.els.find(x => x.id === g.dataset.id);
+  // 더블클릭(같은 요소를 0.4초 안에 두 번): 글자는 그 자리에서 고치기, 문안은 속성 패널 글상자로
+  const now = Date.now(), dbl = hit && S._lastDown && S._lastDown.id === hit.id && now - S._lastDown.t < 400;
+  S._lastDown = hit ? { id: hit.id, t: now } : null;
+  if (dbl && !hit.lock && !e.shiftKey) { S._lastDown = null; e.preventDefault(); setTimeout(() => dblEdit(hit), 60); return; }
   if (!hit || hit.lock) { drag = { marq: { x0: p.x, y0: p.y, x1: p.x, y1: p.y }, lockId: hit ? hit.id : null, add, base: S.sels.slice() }; return; }
   const grp = hit.grp && !e.altKey ? S.els.filter(x => x.grp === hit.grp).map(x => x.id) : [hit.id];
   if (add) { const has = S.sels.includes(hit.id); setSel(has ? S.sels.filter(i => !grp.includes(i)) : [...S.sels, ...grp.filter(i => !S.sels.includes(i))]); drawSel(); inspector(); if (has) return; }
@@ -1569,7 +1593,6 @@ cv.addEventListener('pointerdown', e => {
   drawSel(); inspector();
   snap();
   const movers = selEls().filter(x => !x.lock);
-  if (movers.length) blkOf(movers);
   drag = { move: true, p0: p, items: movers.map(x => ({ el: x, x: x.x, y: x.y })), G: movers.length ? boxOf(movers) : null, lines: snapLines(new Set(movers.map(x => x.id))) };
 });
 cv.addEventListener('pointermove', e => {
@@ -1579,6 +1602,8 @@ cv.addEventListener('pointermove', e => {
   if (drag.marq) { drag.marq.x1 = p.x; drag.marq.y1 = p.y; drawSel(); return; }
   const dx = p.x - drag.p0.x, dy = p.y - drag.p0.y;
   if (drag.move) {
+    // 실제로 옮기기 시작할 때만 선택한 것들을 한 덩어리로 묶음 (그냥 클릭은 배치 덩어리를 안 건드림)
+    if (!drag.blked && Math.hypot(dx, dy) > 0.01) { drag.blked = true; blkOf(drag.items.map(i => i.el)); }
     let ddx = dx, ddy = dy; drag.guides = [];
     if (drag.G && !e.altKey && !e.metaKey) {
       const th = 6 * S.vb.w / cv.getBoundingClientRect().width, G = drag.G;
@@ -1621,7 +1646,23 @@ cv.addEventListener('pointerup', () => {
   drag = null;
 });
 cv.addEventListener('contextmenu', e => e.preventDefault());
-cv.addEventListener('dblclick', e => { const g = e.target.closest && e.target.closest('g[data-id]'); const hit = g && S.els.find(x => x.id === g.dataset.id); if (hit && !hit.lock) { setSel([hit.id]); drawSel(); inspector(); } });
+function dblEdit(hit) {
+  setSel([hit.id]); drawSel(); inspector();
+  const g = document.querySelector(`#cv g[data-id="${CSS.escape(hit.id)}"]`);
+  if (hit.type === 'text' && g) editInline(hit, g);
+  else if (hit.type === 'flow') { $('insp').classList.add('on'); const ta = document.querySelector('#insp textarea[data-k="text"]'); if (ta) { ta.focus(); ta.scrollIntoView({ block: 'center' }); } }
+}
+// 글자 그 자리에서 고치기: Enter = 줄바꿈, ⌘Enter 또는 바깥 클릭 = 적용, Esc = 취소
+function editInline(el, g) {
+  const r = g.getBoundingClientRect(), ta = document.createElement('textarea'), px = r.height / Math.max(1, (el.text || '').split('\n').length);
+  ta.className = 'inl'; ta.value = el.text || '';
+  Object.assign(ta.style, { left: r.left - 4 + 'px', top: r.top - 4 + 'px', width: Math.max(r.width + 40, 120) + 'px', height: r.height + 16 + 'px', fontSize: Math.max(12, Math.min(40, px * 0.8)) + 'px' });
+  document.body.appendChild(ta); ta.focus(); ta.select();
+  let done = false;
+  const fin = ok => { if (done) return; done = true; if (ok && ta.value !== el.text) { snap(); el.text = ta.value; if (el.bind) { S.copy[el.bind] = ta.value; copyToForm(); } render(); inspector(); save(); } ta.remove(); };
+  ta.addEventListener('keydown', ev => { ev.stopPropagation(); if (ev.key === 'Escape') fin(false); if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) fin(true); });
+  ta.addEventListener('blur', () => fin(true));
+}
 cv.addEventListener('wheel', e => { e.preventDefault(); if (!S.vb) return; const p = toMM(e); zoom(e.deltaY > 0 ? 1.1 : 0.9, p.x, p.y); }, { passive: false });
 window.addEventListener('keydown', e => {
   const t = e.target.tagName; if (t === 'INPUT' || t === 'TEXTAREA' || t === 'SELECT') return;
@@ -1740,7 +1781,7 @@ function inspector() {
     box.querySelectorAll('[data-act]').forEach(b => b.onclick = () => act[b.dataset.act]());
     return;
   }
-  if (!el) { box.innerHTML = '<p class="note">요소를 누르면 여기서 고칠 수 있어요.<br>· Shift(⇧)+클릭: 여러 개 선택 · 빈 곳 끌기: 범위 선택 · ⌘A: 전체 선택<br>· 화면 이동: 스페이스바+끌기 또는 오른쪽 버튼 끌기 · 휠: 확대/축소<br>· 방향키 0.5mm(⇧ 5mm) · Delete 삭제 · ⌘D 복제 · ⌘C/⌘V 복사·붙여넣기 · ⌘B 굵게 · ⌘G 그룹(더블클릭으로 하나만) · ⌘Z 되돌리기<br>· 끌 때 면 가장자리·가운데와 다른 요소에 자석처럼 붙어요 (⌥를 누르면 끔)</p>'; return; }
+  if (!el) { box.innerHTML = '<p class="note">요소를 누르면 여기서 고칠 수 있어요.<br>· Shift(⇧)+클릭: 여러 개 선택 · 빈 곳 끌기: 범위 선택 · ⌘A: 전체 선택<br>· 화면 이동: 스페이스바+끌기 또는 오른쪽 버튼 끌기 · 휠: 확대/축소<br>· 방향키 0.5mm(⇧ 5mm) · Delete 삭제 · ⌘D 복제 · ⌘C/⌘V 복사·붙여넣기 · 글자 더블클릭 = 그 자리에서 고치기 · ⌘B 굵게 · ⌘G 그룹(⌥클릭으로 하나만) · ⌘Z 되돌리기<br>· 끌 때 면 가장자리·가운데와 다른 요소에 자석처럼 붙어요 (⌥를 누르면 끔)</p>'; return; }
   const kind = el.role === 'bg' ? 'bg' : el.role === 'chip' ? 'chip' : el.type;
   let h = `<h2 class="ih">${NAMES[kind]}${el.bind ? ' <span class="note">· 문안 연결됨</span>' : ''}</h2>`;
   if (el.type === 'text') h += `<label>내용</label><textarea data-k="text">${esc(el.text)}</textarea><label>글꼴</label><select data-k="font">${Object.entries(FONTS).map(([k, v]) => `<option value="${k}"${el.font === k ? ' selected' : ''}>${v}</option>`).join('')}</select>` + weightBar(el.font) + num('sizePt', el.size / 25.4 * 72, '크기 (pt)', 0.5) + `<label>정렬</label><select data-k="align">${[['left', '왼쪽'], ['center', '가운데'], ['right', '오른쪽']].map(([k, v]) => `<option value="${k}"${(el.align || 'left') === k ? ' selected' : ''}>${v}</option>`).join('')}</select>` + num('track', el.track || 0, '자간 (1/1000em)', 10) + num('w', el.w || 0, '줄바꿈 너비 mm (0 = 안 바꿈)');
@@ -1820,14 +1861,69 @@ async function liveFonts() {
   const out = {}; await Promise.all(Object.entries(TTF).map(async ([k, f]) => { out[k] = await get(f); }));
   return (TTF_CACHE = out);
 }
+// ---------- 인쇄 전 검수 ----------
+const PT = 25.4 / 72;
+function preflight() {
+  const out = [], add = (lv, msg, els) => out.push({ lv, msg, ids: (els || []).map(e => e.id) });
+  if (!S.g) return [{ lv: 'err', msg: '칼선 PDF를 아직 넣지 않았어요', ids: [] }];
+  const a = S.a, Z = zones(), vis = S.els.filter(e => !e.hidden);
+  const roles = a.cols.map(c => c.role);
+  if (!roles.includes('front') || !roles.includes('back')) add('err', '앞면·뒷면을 칼선에서 찾지 못했어요. 왼쪽 1단계에서 면 역할을 골라 주세요');
+  // 문안
+  const c = S.copy || {};
+  if (!(c.nameKo || '').trim()) add('err', '한글 제품명이 비어 있어요');
+  if (!(c.nameEn || '').trim()) add('warn', '영문 제품명이 비어 있어요');
+  if (!(c.qty || '').trim()) add('warn', '개입수가 비어 있어요');
+  const fl = vis.filter(e => e.type === 'flow');
+  if (!fl.length || !fl.some(e => (e.text || '').trim())) add('err', '뒷면 문안이 비어 있어요');
+  for (const e of fl) { Engine.fitFlow(e); if (e._overflow) add('err', '뒷면 문안이 칸을 넘쳐요 (넘친 부분은 저장되지 않아요)', [e]); }
+  // 바코드
+  const bars = vis.filter(e => e.role === 'barcode');
+  if (!bars.length) add('err', '바코드가 없어요');
+  for (const e of bars) {
+    if (e.type === 'barcode') {
+      if (!Engine.ean13(e.code)) add('err', '바코드 번호가 비었거나 체크 숫자가 틀렸어요', [e]);
+      else if ((e.scale || 1) < 0.8 - 1e-6) add('err', `바코드가 너무 작아요 (${Math.round((e.scale || 1) * 100)}%, 최소 80%)`, [e]);
+      if ((e.hk || 1) < 1) add('warn', `바코드 막대 높이를 ${Math.round(e.hk * 100)}%로 줄였어요. 스캔이 잘 되는지 인쇄 교정 때 확인해 주세요`, [e]);
+    } else if (e.w < 37.29 * 0.8 - 0.05) add('warn', `올린 바코드 파일 폭이 ${e.w.toFixed(1)}mm예요 (EAN-13 최소 29.8mm)`, [e]);
+  }
+  // 분리배출
+  const rec = vis.filter(e => e.role === 'recycle');
+  if (!rec.length) add('warn', '분리배출 표시가 없어요');
+  else if (rec.some(e => e.type === 'recycle')) add('warn', '분리배출 표시가 간이 도안이에요. 인쇄용은 공식 도안 파일로 바꾸는 걸 권해요', rec.filter(e => e.type === 'recycle'));
+  // 팬톤
+  if (!vis.some(e => e.role === 'chip')) add('err', '팬톤 표기(2736C)가 없어요');
+  // 안전 영역
+  const outside = [];
+  for (const e of vis) { if (freeEl(e) && !e.lock) continue; if (e.role === 'bg' || e.role === 'chip' || e.layer === 'info') continue; const b = Engine.elBox(e, BRAND), z = zoneFor(b, Z); if (z && (b.x < z.x0 - 0.05 || b.y < z.y0 - 0.05 || b.x + b.w > z.x1 + 0.05 || b.y + b.h > z.y1 + 0.05)) outside.push(e); }
+  if (outside.length) add('warn', `안전 영역 밖에 걸친 요소가 ${outside.length}개 있어요`, outside);
+  // 글자 크기
+  const tiny = vis.filter(e => e.type === 'text' && !e.role && e.size < 7 * PT - 1e-6);
+  if (tiny.length) add('warn', `7pt보다 작은 제목 글자가 ${tiny.length}개 있어요 (가장 작은 것 ${(Math.min(...tiny.map(e => e.size)) / PT).toFixed(1)}pt)`, tiny);
+  for (const e of fl) if (e.size < 6 * PT - 1e-6) add('warn', `뒷면 문안이 ${(e.size / PT).toFixed(1)}pt예요 (작은 상자용)`, [e]);
+  // 겹침: 글자끼리, 글자와 아이콘
+  const T = vis.filter(e => e.type === 'text' || e.type === 'flow'), G = vis.filter(e => ['icon', 'barcode', 'recycle', 'vec', 'image', 'logo'].includes(e.type) && !freeEl(e));
+  const hit = (p, q) => p.x < q.x + q.w - 0.2 && q.x < p.x + p.w - 0.2 && p.y < q.y + q.h - 0.2 && q.y < p.y + p.h - 0.2;
+  const ov = new Set();
+  for (const t of T) { const p = Engine.elBox(t, BRAND); for (const g of [...G, ...T]) { if (g === t || (g.after === t.id || t.after === g.id)) continue; if (hit(p, Engine.elBox(g, BRAND))) { ov.add(t); ov.add(g); } } }
+  if (ov.size) add('warn', '글자가 다른 요소와 겹쳐 있어요', [...ov]);
+  const hid = S.els.filter(e => e.hidden).length; if (hid) add('info', `숨긴 요소가 ${hid}개 있어요 (저장할 때 빠져요)`);
+  if (!out.some(i => i.lv !== 'info')) out.unshift({ lv: 'ok', msg: '문제 없어요. 바로 저장해도 돼요', ids: [] });
+  return out;
+}
+function openPF() {
+  const list = preflight(), box = $('pfList'), ic = { err: '●', warn: '▲', info: 'i', ok: '✓' };
+  box.innerHTML = list.map((i, k) => `<button class="pfi ${i.lv}" data-k="${k}"${i.ids.length ? '' : ' disabled'}><span>${ic[i.lv]}</span>${esc(i.msg)}</button>`).join('');
+  box.querySelectorAll('.pfi').forEach(b => b.onclick = () => { const i = list[+b.dataset.k]; if (i.ids.length) { setSel(i.ids.filter(id => S.els.some(e => e.id === id && !e.lock))); drawSel(); inspector(); } });
+  $('pf').classList.add('on'); updPFBadge(list);
+}
+function updPFBadge(list) { list = list || preflight(); const n = list.filter(i => i.lv === 'err').length, w = list.filter(i => i.lv === 'warn').length; const b = $('bPF'); if (b) { b.textContent = n ? `검수 · 문제 ${n}` : w ? `검수 · 확인 ${w}` : '검수 ✓'; b.className = n ? 'pfbad' : w ? 'pfwarn' : 'pfok'; } }
 async function exportFile(ext) {
   if (!S.g) return;
   formToCopy();
-  const fl = S.els.find(e => e.type === 'flow' && e._overflow);
-  if (fl && !(await ask('뒷면 문안이 영역을 넘친 상태예요. 넘친 부분은 빠진 채로 저장돼요. 그래도 저장할까요?'))) return;
-  const bc = S.els.find(e => e.type === 'barcode');
-  if (bc && !Engine.ean13(bc.code) && !(await ask('바코드 번호가 비었거나 틀렸어요. 바코드 없이 저장할까요?'))) return;
-  if (S.els.some(e => e.type === 'recycle') && !(await ask('분리배출 표시가 간이 도안이에요. 인쇄용이면 공식 도안 파일로 바꾸는 걸 권해요. 지금 그대로 저장할까요?'))) return;
+  // 인쇄 전 검수: 꼭 고쳐야 할 문제가 있을 때만 한 번 묻기
+  const errs = preflight().filter(i => i.lv === 'err');
+  if (errs.length && !(await ask(`검수에서 고쳐야 할 문제가 ${errs.length}개 있어요.\n· ${errs.map(i => i.msg).join('\n· ')}\n그래도 저장할까요?`))) { openPF(); return; }
   try {
     const els = S.els.map(e => e.type === 'image' ? { ...e, bytes: unb64(e.b64) } : e);
     // .ai = 글자 그대로(일러스트레이터에서 수정 가능, 폰트 포함) · 인쇄용 PDF = 글자 윤곽선
@@ -1843,6 +1939,91 @@ async function exportFile(ext) {
 }
 $('bPdf').onclick = () => exportFile('pdf');
 $('bAi').onclick = () => exportFile('ai');
+// 아트워크만 그림으로 (칼선 제외) — 3D 미리보기에 씀
+async function rasterArt(k) {
+  const b = S.a.bbox, m = 4, W = Math.round((b.x1 - b.x0 + 2 * m) * k), H = Math.round((b.y1 - b.y0 + 2 * m) * k);
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, W, H);
+  x.setTransform(k, 0, 0, k, -(b.x0 - m) * k, -(b.y0 - m) * k);
+  for (const el of S.els) {
+    if (el.hidden || el.role === 'chip') continue;
+    if (el.type === 'image') { const im = await new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = el.preview; }); if (im) x.drawImage(im, el.x, el.y, el.w, el.h); continue; }
+    for (const p of primsOf(el)) if (p.fill && p.cmds.length) { x.fillStyle = BRAND.colors[p.fill].hex; x.fill(new Path2D(Engine.toD(p.cmds)), p.eo ? 'evenodd' : 'nonzero'); }
+  }
+  return { c, ox: b.x0 - m, oy: b.y0 - m, k };
+}
+// ---------- 3D 미리보기: 접힌 상자를 직교 투영으로 그림 (면마다 아핀 변환이라 정확함) ----------
+const V3 = { yaw: -32, pitch: 18, bg: 0, tex: null };
+const V3BG = [['#efb08f', '#f6d2bc'], ['#e9e9ec', '#ffffff'], ['#2a2f45', '#4b5170']];
+async function open3D() {
+  if (!S.g || !S.els.length) return toast('칼선을 넣고 자동 배치를 먼저 해 주세요');
+  toast('3D 미리보기 준비 중…', 2000);
+  const R = await rasterArt(10), a = S.a, col = r => a.cols.find(c => c.role === r);
+  const crop = (x0, y0, x1, y1) => { const cv2 = document.createElement('canvas'); cv2.width = Math.max(2, Math.round((x1 - x0) * R.k)); cv2.height = Math.max(2, Math.round((y1 - y0) * R.k)); cv2.getContext('2d').drawImage(R.c, (x0 - R.ox) * R.k, (y0 - R.oy) * R.k, (x1 - x0) * R.k, (y1 - y0) * R.k, 0, 0, cv2.width, cv2.height); return cv2; };
+  const F = col('front'), K = col('back'), Lc = col('left'), Rc = col('right');
+  if (!F || !K || !Lc || !Rc) return toast('앞면·뒷면·양 옆면이 모두 있어야 3D로 볼 수 있어요');
+  const W = F.x1 - F.x0, D = Rc.x1 - Rc.x0, H = a.H;
+  const tex = { front: crop(F.x0, a.top, F.x1, a.bot), back: crop(K.x0, a.top, K.x1, a.bot), left: crop(Lc.x0, a.top, Lc.x1, a.bot), right: crop(Rc.x0, a.top, Rc.x1, a.bot) };
+  if (a.lid) tex.top = crop(a.lid.x0, a.top - D, a.lid.x1, a.top);
+  if (a.bottom) tex.bottom = crop(a.bottom.x0, a.bot, a.bottom.x1, a.bot + D);
+  V3.tex = tex; V3.dim = { W, D, H }; V3.lidOn = a.lid && a.lid.on; V3.botOn = a.bottom && a.bottom.on;
+  $('v3d').classList.add('on'); draw3D();
+}
+function faces3D() {
+  const { W, D, H } = V3.dim, w = W / 2, d = D / 2, h = H / 2;
+  const f = [
+    ['front', [-w, h, d], [w, h, d], [-w, -h, d]], ['right', [w, h, d], [w, h, -d], [w, -h, d]],
+    ['back', [w, h, -d], [-w, h, -d], [w, -h, -d]], ['left', [-w, h, -d], [-w, h, d], [-w, -h, -d]]];
+  const TOP = { front: [[-w, h, -d], [w, h, -d], [-w, h, d]], back: [[w, h, d], [-w, h, d], [w, h, -d]], right: [[-w, h, d], [-w, h, -d], [w, h, d]], left: [[w, h, -d], [w, h, d], [-w, h, -d]] };
+  const BOT = { front: [[-w, -h, d], [w, -h, d], [-w, -h, -d]], back: [[w, -h, -d], [-w, -h, -d], [w, -h, d]], right: [[w, -h, d], [w, -h, -d], [-w, -h, d]], left: [[-w, -h, -d], [-w, -h, d], [w, -h, -d]] };
+  f.push(['top', ...(TOP[V3.lidOn] || TOP.front)]); f.push(['bottom', ...(BOT[V3.botOn] || BOT.front)]);
+  return f;
+}
+function draw3D() {
+  const cv3 = $('v3c'), x = cv3.getContext('2d'), Wc = cv3.width, Hc = cv3.height, { W, D, H } = V3.dim;
+  const g = x.createLinearGradient(0, 0, 0, Hc), bg = V3BG[V3.bg]; g.addColorStop(0, bg[1]); g.addColorStop(1, bg[0]);
+  x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = g; x.fillRect(0, 0, Wc, Hc);
+  const cy = Math.cos(V3.yaw * Math.PI / 180), sy = Math.sin(V3.yaw * Math.PI / 180), cp = Math.cos(V3.pitch * Math.PI / 180), sp = Math.sin(V3.pitch * Math.PI / 180);
+  const rot = ([X, Y, Z]) => { const x1 = X * cy + Z * sy, z1 = -X * sy + Z * cy; return [x1, Y * cp - z1 * sp, Y * sp + z1 * cp]; };
+  const diag = Math.hypot(W, D, H), sc = Math.min(Wc, Hc) * 0.74 / diag, ox = Wc / 2, oy = Hc / 2 + 6;
+  const P = v => { const r = rot(v); return [ox + r[0] * sc, oy - r[1] * sc, r[2]]; };
+  // 바닥 그림자
+  const by = oy + (Math.abs(rot([0, -H / 2, 0])[1]) + 0) * sc;
+  const sh = x.createRadialGradient(ox, by + 8, 4, ox, by + 8, diag * sc * 0.55); sh.addColorStop(0, 'rgba(0,0,0,.28)'); sh.addColorStop(1, 'rgba(0,0,0,0)');
+  x.save(); x.translate(0, 0); x.scale(1, 0.22); x.fillStyle = sh; x.beginPath(); x.arc(ox, (by + 8) / 0.22, diag * sc * 0.55, 0, 7); x.fill(); x.restore();
+  const SHADE = { top: 0, front: 0.02, left: 0.08, back: 0.12, right: 0.2, bottom: 0.3 };   // 왼쪽 위에서 오는 빛
+  const vis = [];
+  for (const [name, TL, TR, BL] of faces3D()) {
+    const t = V3.tex[name]; const a0 = rot(TL), a1 = rot(TR), a2 = rot(BL);
+    const u = [a1[0] - a0[0], a1[1] - a0[1], a1[2] - a0[2]], v = [a2[0] - a0[0], a2[1] - a0[1], a2[2] - a0[2]];
+    const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], nl = Math.hypot(...n);
+    if (-n[2] / nl <= 0.001) continue;   // 뒤를 향한 면은 안 그림
+    vis.push({ name, t, TL, TR, BL, shade: SHADE[name] || 0 });
+  }
+  for (const f of vis) {
+    const p0 = P(f.TL), p1 = P(f.TR), p2 = P(f.BL);
+    x.save();
+    x.beginPath(); x.moveTo(p0[0], p0[1]); x.lineTo(p1[0], p1[1]); x.lineTo(p1[0] + p2[0] - p0[0], p1[1] + p2[1] - p0[1]); x.lineTo(p2[0], p2[1]); x.closePath(); x.clip();
+    if (f.t) { x.setTransform((p1[0] - p0[0]) / f.t.width, (p1[1] - p0[1]) / f.t.width, (p2[0] - p0[0]) / f.t.height, (p2[1] - p0[1]) / f.t.height, p0[0], p0[1]); x.drawImage(f.t, -0.5, -0.5, f.t.width + 1, f.t.height + 1); x.setTransform(1, 0, 0, 1, 0, 0); }
+    else { x.fillStyle = '#fffbef'; x.fill(); }
+    if (f.shade) { x.fillStyle = `rgba(12,16,36,${f.shade})`; x.fill(); }
+    x.restore();
+  }
+}
+function save3D() { $('v3c').toBlob(b => download(baseName() + '_3D미리보기.png', b), 'image/png'); }
+(function bind3D() {
+  const cv3 = $('v3c'); if (!cv3) return; let dr = null;
+  cv3.addEventListener('pointerdown', e => { dr = { x: e.clientX, y: e.clientY, yaw: V3.yaw, pitch: V3.pitch }; cv3.setPointerCapture(e.pointerId); });
+  cv3.addEventListener('pointermove', e => { if (!dr) return; V3.yaw = dr.yaw + (e.clientX - dr.x) * 0.5; V3.pitch = Math.max(-80, Math.min(80, dr.pitch + (e.clientY - dr.y) * 0.4)); draw3D(); });
+  cv3.addEventListener('pointerup', () => { dr = null; });
+  $('b3d').onclick = open3D;
+  $('bPF').onclick = () => $('pf').classList.contains('on') ? $('pf').classList.remove('on') : openPF();
+  $('pfClose').onclick = () => $('pf').classList.remove('on');
+  $('v3Close').onclick = () => $('v3d').classList.remove('on');
+  $('v3Save').onclick = save3D;
+  $('v3Bg').onclick = () => { V3.bg = (V3.bg + 1) % V3BG.length; draw3D(); };
+  document.querySelectorAll('[data-v3]').forEach(b => b.onclick = () => { const [yw, pc] = b.dataset.v3.split(',').map(Number); V3.yaw = yw; V3.pitch = pc; draw3D(); });
+})();
 $('bPng').onclick = async () => {
   if (!S.g) return;
   const b = S.a.bbox, chip = S.els.filter(e => e.role === 'chip').map(e => Engine.elBox(e, BRAND));
