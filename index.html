@@ -80,6 +80,24 @@ table.roles select{padding:4px 6px;font-size:12px}
 .pfi span{font-weight:700;min-width:12px}
 .pfi.err span{color:#d93a2b}.pfi.warn span{color:#e08a00}.pfi.ok span{color:#1d9a55}.pfi.info span{color:#6b7280}
 #bPF.pfbad{background:#fde8e5;color:#b3261e}#bPF.pfwarn{background:#fff3d6;color:#8a5a00}#bPF.pfok{background:#e3f6ea;color:#1d7a45}
+.modal{position:fixed;inset:0;background:#0009;display:none;place-items:center;z-index:8}
+.modal.on{display:grid}
+.mbox{background:var(--panel);border-radius:14px;padding:14px;width:min(94vw,900px);max-height:86vh;overflow:auto}
+#pjList{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
+.pj{border:1px solid #e3e5ec;border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:6px}
+.pj.cur{border-color:#1f3a93;box-shadow:0 0 0 2px #1f3a9333}
+.pjt{background:#f4f5f8;border-radius:6px;height:120px;display:grid;place-items:center;overflow:hidden}
+.pjt img{max-width:100%;max-height:120px}
+.pjn{font:inherit;font-weight:700;border:1px solid transparent;border-radius:6px;padding:4px 6px}
+.pjn:hover,.pjn:focus{border-color:#cfd3de}
+.pj .btn{padding:6px 8px;font-size:13px}
+#cdList{max-height:58vh;overflow:auto}
+.cd{border-top:1px solid #eceef3;padding:8px 0;display:flex;flex-direction:column;gap:3px;font-size:13px}
+.cd del{color:#b3261e;background:#fdecea;border-radius:4px;padding:2px 6px;text-decoration:line-through}
+.cd ins{color:#1d6b3a;background:#e5f5ea;border-radius:4px;padding:2px 6px;text-decoration:none}
+.hpt{width:100%;border-collapse:collapse;font-size:13px;margin-bottom:8px}
+.hpt td{border-top:1px solid #eceef3;padding:7px 4px;vertical-align:top}
+.hpt td:first-child{font-weight:700;white-space:nowrap;width:36%}
 #v3d{position:fixed;inset:0;background:#0009;display:none;place-items:center;z-index:8}
 #v3d.on{display:grid}
 .v3box{background:var(--panel);border-radius:14px;padding:12px;width:min(94vw,980px)}
@@ -99,6 +117,7 @@ table.roles select{padding:4px 6px;font-size:12px}
   <h1>AKEIBY 패키지 자동 작업기</h1>
   <span style="opacity:.75;font-size:12px">AKEIBY_아케이라인_단상자_시안1 기준 · PANTONE 2736 C</span>
   <span class="sp"></span>
+  <button class="ghost" id="bProj">작업 목록</button>
   <button class="ghost" id="bOpen">작업파일 열기</button>
   <button class="ghost" id="bSave" disabled>작업파일 저장</button>
   <button id="bPng" disabled>미리보기 PNG</button>
@@ -172,7 +191,7 @@ table.roles select{padding:4px 6px;font-size:12px}
   <div id="empty"><div><strong>칼선 PDF부터 올려주세요</strong>칼선을 읽으면 면 구성을 찾아 아케이라인 디자인을 바로 앉혀요.</div></div>
   <div id="tools" hidden>
     <button data-add="text">＋ 텍스트</button><button data-add="logo">＋ 로고</button><button data-add="icon">＋ 아이콘</button><button data-add="rect">＋ 사각형</button><button data-add="box">＋ 표시 영역</button>
-    <button id="bPF">검수</button><button id="b3d">3D 보기</button><button id="bCut">칼선 숨기기</button><button id="bShowAll">숨긴 요소 보이기</button><button id="bUndo" title="실행 취소 (⌘Z)">↶</button><button id="bRedo" title="다시 실행 (⇧⌘Z)">↷</button><button id="bInsp" class="insp">속성</button>
+    <button id="bPF">검수</button><button id="b3d">3D 보기</button><button id="bCut">칼선 숨기기</button><button id="bShowAll">숨긴 요소 보이기</button><button id="bUndo" title="실행 취소 (⌘Z)">↶</button><button id="bRedo" title="다시 실행 (⇧⌘Z)">↷</button><button id="bHelp" title="단축키 (?)" onclick="document.getElementById('hp').classList.toggle('on')">?</button><button id="bInsp" class="insp">속성</button>
   </div>
   <div id="zoomui" hidden><button id="zOut">−</button><span id="zPct">100%</span><button id="zIn">＋</button><button id="zFit">맞춤</button></div>
 </div>
@@ -180,6 +199,11 @@ table.roles select{padding:4px 6px;font-size:12px}
 </div>
 </div>
 <div id="toast"></div>
+<div id="pj" class="modal"><div class="mbox"><div class="v3head"><b>작업 목록</b><span class="note">이 브라우저에 자동 저장돼요 · 이름을 눌러 바꿀 수 있어요</span><button class="btn" id="pjNew">새 작업</button><button class="btn alt" id="pjClose">닫기</button></div><div id="pjList"></div></div></div>
+<div id="cdiff" class="modal"><div class="mbox" style="max-width:640px"><div class="v3head"><b>슬라이드 문안이 바뀌었어요</b><span class="note">반영하면 캔버스 글자가 바뀌어요</span></div><div id="cdList"></div><div class="row" style="margin-top:12px"><button class="btn alt" id="cdNo">지금 문안 유지</button><button class="btn" id="cdYes">바뀐 문안 반영</button></div></div></div>
+<div id="hp" class="modal"><div class="mbox" style="max-width:560px"><div class="v3head"><b>단축키와 사용법</b><button class="btn alt" id="hpClose">닫기</button></div>
+<table class="hpt"><tr><td>끌기 / 방향키</td><td>옮기기 (⇧ 5mm씩) · ⌥ 누르고 끌면 자석 끔</td></tr><tr><td>빈 곳 끌기 · ⇧클릭</td><td>여러 개 고르기</td></tr><tr><td>오른쪽 아래 점</td><td>크기 바꾸기 (여러 개면 같이)</td></tr><tr><td>글자 더블클릭</td><td>그 자리에서 고치기 (⌘Enter 적용, Esc 취소)</td></tr><tr><td>⌘Z / ⇧⌘Z</td><td>되돌리기 / 다시 실행</td></tr><tr><td>⌘C · ⌘V · ⌘D</td><td>복사 · 붙여넣기 · 복제</td></tr><tr><td>⌘G / ⇧⌘G</td><td>그룹 묶기 / 풀기 (⌥클릭으로 그룹 안 하나만)</td></tr><tr><td>⌘B</td><td>굵게</td></tr><tr><td>⌘A · Delete</td><td>모두 선택 · 지우기</td></tr><tr><td>스페이스 + 끌기 · 휠</td><td>화면 이동 · 확대</td></tr><tr><td>?</td><td>이 도움말</td></tr></table>
+<p class="note">안전 영역(하늘색 점선)은 상자 크기에 비례해요. 저장하기 전에 ‘검수’로 빠진 것이 없는지 확인하세요.</p></div></div>
 <div id="pf"><div class="pfh"><b>인쇄 전 검수</b><button id="pfClose" aria-label="닫기">×</button></div><div id="pfList"></div><p class="note">항목을 누르면 해당 요소가 선택돼요.</p></div>
 <div id="v3d"><div class="v3box"><div class="v3head"><b>3D 미리보기</b><span class="note">끌어서 돌려 보세요</span><button class="btn alt" data-v3="-32,18">기본</button><button class="btn alt" data-v3="0,0">정면</button><button class="btn alt" data-v3="180,0">뒷면</button><button class="btn alt" data-v3="-32,60">위에서</button><button class="btn alt" id="v3Bg">배경</button><button class="btn" id="v3Save">PNG 저장</button><button class="btn alt" id="v3Close">닫기</button></div><canvas id="v3c" width="1200" height="900"></canvas></div></div>
 <div id="dlg"><div><p id="dlgMsg"></p><div class="row"><button class="btn alt" id="dlgNo">취소</button><button class="btn" id="dlgYes">진행</button></div></div></div>
@@ -1191,6 +1215,30 @@ function barState() {
   $('barMsg').textContent = !v ? 'EAN-13 바코드 13자리(또는 앞 12자리)를 넣으면 벡터 바코드로 그려요.' : g ? `확인됨: ${g.digits}` + (v.length === 12 ? ' (마지막 체크 숫자 자동 계산)' : '') : '바코드 번호가 맞지 않아요. 13자리와 체크 숫자를 확인해 주세요.';
   $('barMsg').className = 'note' + (v && !g ? ' bad' : '');
 }
+// 문안을 다시 불러올 때 바뀐 부분 보여주기 (디자인이 이미 있을 때만)
+function lineDiff(A, B) {
+  const a = A.split('\n').map(s => s.trim()).filter(Boolean), b = B.split('\n').map(s => s.trim()).filter(Boolean);
+  const n = a.length, m = b.length, L = Array.from({ length: n + 1 }, () => new Int16Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = a[i] === b[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const out = []; let i = 0, j = 0;
+  while (i < n && j < m) { if (a[i] === b[j]) { i++; j++; } else if (L[i + 1][j] >= L[i][j + 1]) out.push(['-', a[i++]]); else out.push(['+', b[j++]]); }
+  while (i < n) out.push(['-', a[i++]]); while (j < m) out.push(['+', b[j++]]);
+  return out;
+}
+function reviewCopy(p) {
+  if (!S.els.length || !['nameKo', 'nameEn', 'qty', 'back'].some(k => (S.copy[k] || '').trim())) return Promise.resolve(true);
+  const nw = { nameKo: Engine.stripBrand(p.nameKo), nameEn: Engine.stripBrand(p.nameEn), qty: p.qty || '', back: p.back || '' };
+  const lab = { nameKo: '한글 제품명', nameEn: '영문 제품명', qty: '개입수' }, rows = [];
+  for (const k of ['nameKo', 'nameEn', 'qty']) if ((S.copy[k] || '').trim() !== (nw[k] || '').trim()) rows.push(`<div class="cd"><b>${lab[k]}</b><del>${esc(S.copy[k] || '(없음)')}</del><ins>${esc(nw[k] || '(없음)')}</ins></div>`);
+  const d = lineDiff(S.copy.back || '', nw.back);
+  if (d.length) rows.push(`<div class="cd"><b>뒷면 문안 · 바뀐 줄 ${d.length}개</b>${d.slice(0, 40).map(([s, t]) => s === '+' ? `<ins>＋ ${esc(t)}</ins>` : `<del>− ${esc(t)}</del>`).join('')}${d.length > 40 ? `<span class="note">…외 ${d.length - 40}줄</span>` : ''}</div>`);
+  if (!rows.length) { toast('슬라이드 문안이 지금과 같아요'); return Promise.resolve(true); }
+  return new Promise(r => {
+    $('cdList').innerHTML = rows.join(''); $('cdiff').classList.add('on');
+    $('cdYes').onclick = () => { $('cdiff').classList.remove('on'); r(true); };
+    $('cdNo').onclick = () => { $('cdiff').classList.remove('on'); r(false); };
+  });
+}
 function applyParsed(p) {
   Object.assign(S.copy, { nameKo: Engine.stripBrand(p.nameKo), nameEn: Engine.stripBrand(p.nameEn), qty: p.qty || '', back: p.back || '', recycle: p.recycle !== false, notes: p.notes || [] });
   copyToForm(); save();
@@ -1266,8 +1314,10 @@ if (linkBtn) linkBtn.onclick = async () => {
       if (j.error) return msg('불러오지 못했어요: ' + j.error);
       els = j.elements || [];
     }
+    const parsed = Engine.parseSlide(els);
+    if (!(await reviewCopy(parsed))) return msg('바뀐 문안을 반영하지 않았어요');
     S.rawSlide = els.map(e => e.text).filter(Boolean).join('\n\n');
-    applyParsed(Engine.parseSlide(els));
+    applyParsed(parsed);
     msg('불러왔어요: ' + (S.copy.nameKo || '(제품명 없음)'));
     if (S.els.length) { syncCopy(); toast('문안을 캔버스에 반영했어요'); }
   } catch (e) {
@@ -1301,10 +1351,12 @@ $('fPp').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if 
 $('dropPp').onclick = () => $('fPp').click();
 $('slNo').onchange = () => { const n = parseInt($('slNo').value, 10); if (n && S.slides[n - 1]) $('slSel').value = n - 1; };
 $('slSel').onchange = () => { $('slNo').value = +$('slSel').value + 1; };
-$('bSlide').onclick = () => {
+$('bSlide').onclick = async () => {
   const s = S.slides[+$('slSel').value]; if (!s) return;
+  const parsed = Engine.parseSlide(s.els);
+  if (!(await reviewCopy(parsed))) return;
   S.rawSlide = s.els.map(e => e.text).join('\n\n');
-  applyParsed(Engine.parseSlide(s.els));
+  applyParsed(parsed);
   toast(`${+$('slSel').value + 1}번 슬라이드 문안을 넣었어요`);
   if (S.els.length) syncCopy();
 };
@@ -1671,6 +1723,8 @@ window.addEventListener('keydown', e => {
   if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
   if (mod && e.key.toLowerCase() === 'v' && S.clip) { e.preventDefault(); paste(); return; }
   if (mod && e.key.toLowerCase() === 'c' && S.sels.length) { e.preventDefault(); copySel(); return; }
+  if (e.key === '?' || (e.shiftKey && e.key === '/')) { $('hp').classList.toggle('on'); return; }
+  if (e.key === 'Escape') { for (const id of ['hp', 'pj', 'v3d', 'pf']) $(id).classList.remove('on'); }
   if (mod && e.key.toLowerCase() === 'b' && S.sels.length) { e.preventDefault(); const t = selEls().filter(x => x.type === 'text' && !x.lock); if (t.length) { snap(); const on = !t.every(x => x.font === 'pt-b' || x.font === 'pt-k'); for (const x of t) x.font = on ? 'pt-b' : 'pt-m'; render(); inspector(); save(); } return; }
   if (mod && e.key.toLowerCase() === 'g' && S.sels.length) { e.preventDefault(); e.shiftKey ? ungroup() : group(); return; }
   if (mod && e.key.toLowerCase() === 'a') { e.preventDefault(); setSel(S.els.filter(x => !x.lock && !x.hidden).map(x => x.id)); drawSel(); inspector(); return; }
@@ -2017,6 +2071,8 @@ function save3D() { $('v3c').toBlob(b => download(baseName() + '_3D미리보기.
   cv3.addEventListener('pointermove', e => { if (!dr) return; V3.yaw = dr.yaw + (e.clientX - dr.x) * 0.5; V3.pitch = Math.max(-80, Math.min(80, dr.pitch + (e.clientY - dr.y) * 0.4)); draw3D(); });
   cv3.addEventListener('pointerup', () => { dr = null; });
   $('b3d').onclick = open3D;
+  $('bProj').onclick = openProjects; $('pjNew').onclick = newProject; $('pjClose').onclick = () => $('pj').classList.remove('on');
+  $('hpClose').onclick = () => $('hp').classList.remove('on');
   $('bPF').onclick = () => $('pf').classList.contains('on') ? $('pf').classList.remove('on') : openPF();
   $('pfClose').onclick = () => $('pf').classList.remove('on');
   $('v3Close').onclick = () => $('v3d').classList.remove('on');
@@ -2055,10 +2111,54 @@ async function loadProject(p) {
   render();
 }
 
+/* ---------- 작업 목록: 제품별 작업을 이 브라우저(IndexedDB)에 여러 개 보관 ---------- */
+const PDB = { db: null };
+function pdb() {
+  if (PDB.db) return Promise.resolve(PDB.db);
+  return new Promise((res, rej) => { const q = indexedDB.open('akeiby-projects', 1); q.onupgradeneeded = () => q.result.createObjectStore('p', { keyPath: 'id' }); q.onsuccess = () => res(PDB.db = q.result); q.onerror = () => rej(q.error); });
+}
+async function pdo(mode, fn) { const db = await pdb(); return new Promise((res, rej) => { const t = db.transaction('p', mode), s = t.objectStore('p'); const r = fn(s); t.oncomplete = () => res(r && r.result); t.onerror = () => rej(t.error); }); }
+const newPid = () => 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+async function thumbOf() { try { const R = await rasterArt(1.6), w = 240, c = document.createElement('canvas'); c.width = w; c.height = Math.round(R.c.height * w / R.c.width); c.getContext('2d').drawImage(R.c, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', 0.7); } catch (e) { return ''; } }
+let pSaveT;
+function saveProjectSoon() {
+  if (!S.g || !window.indexedDB) return;
+  clearTimeout(pSaveT); pSaveT = setTimeout(async () => {
+    try {
+      if (!S.pid) { S.pid = newPid(); try { localStorage.setItem('akeiby-pid', S.pid); } catch (e) { } }
+      const name = S.pname || (S.copy.nameKo || '').trim() || (S.file && S.file.name.replace(/\.pdf$/i, '')) || '이름 없는 작업';
+      const rec = { id: S.pid, name, custom: !!S.pname, updated: Date.now(), thumb: await thumbOf(), data: project() };
+      await pdo('readwrite', s => s.put(rec));
+    } catch (e) { }
+  }, 1500);
+}
+async function openProjects() {
+  let list = []; try { list = await pdo('readonly', s => s.getAll()); } catch (e) { return toast('이 브라우저에서는 작업 목록을 쓸 수 없어요'); }
+  list.sort((x, y) => y.updated - x.updated);
+  const fmt = t => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  $('pjList').innerHTML = list.length ? list.map(p => `<div class="pj${p.id === S.pid ? ' cur' : ''}" data-id="${esc(p.id)}"><div class="pjt">${p.thumb ? `<img src="${p.thumb}" alt="">` : ''}</div><input class="pjn" value="${esc(p.name)}" aria-label="작업 이름"><span class="note">${fmt(p.updated)}${p.id === S.pid ? ' · 지금 작업' : ''}</span><div class="row"><button class="btn" data-op="open">열기</button><button class="btn alt" data-op="dup">복제</button><button class="btn alt" data-op="del">지우기</button></div></div>`).join('') : '<p class="note">아직 저장된 작업이 없어요. 칼선을 넣고 작업하면 자동으로 여기에 쌓여요.</p>';
+  $('pjList').querySelectorAll('.pj').forEach(el => {
+    const id = el.dataset.id, rec = list.find(p => p.id === id);
+    el.querySelector('.pjn').onchange = async ev => { rec.name = ev.target.value.trim() || rec.name; rec.custom = true; if (id === S.pid) S.pname = rec.name; await pdo('readwrite', s => s.put(rec)); };
+    el.querySelectorAll('[data-op]').forEach(b => b.onclick = async () => {
+      const op = b.dataset.op;
+      if (op === 'open') { clearTimeout(pSaveT); S.pid = id; S.pname = rec.custom ? rec.name : ''; try { localStorage.setItem('akeiby-pid', id); } catch (e) { } S.undo = []; S.redo = []; await loadProject(rec.data); save(); $('pj').classList.remove('on'); toast(`‘${rec.name}’ 작업을 열었어요`); }
+      if (op === 'dup') { const c = { ...rec, id: newPid(), name: rec.name + ' 복사본', custom: true, updated: Date.now() }; await pdo('readwrite', s => s.put(c)); openProjects(); }
+      if (op === 'del') { if (await ask(`‘${rec.name}’ 작업을 목록에서 지울까요? 되돌릴 수 없어요.`)) { await pdo('readwrite', s => s.delete(id)); if (id === S.pid) { S.pid = null; S.pname = ''; } openProjects(); } }
+    });
+  });
+  $('pj').classList.add('on');
+}
+async function newProject() {
+  if (S.g && !(await ask('지금 작업은 작업 목록에 저장돼 있어요. 새 작업을 시작할까요?'))) return;
+  clearTimeout(pSaveT); S.pid = null; S.pname = ''; try { localStorage.removeItem('akeiby-pid'); localStorage.removeItem('akeiby-pkg-v2'); } catch (e) { }
+  location.reload();
+}
 /* ---------- persistence (this browser only) ---------- */
 let saveT;
-function save() { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem('akeiby-pkg-v2', JSON.stringify(project())); } catch (e) { } }, 400); }
+function save() { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem('akeiby-pkg-v2', JSON.stringify(project())); } catch (e) { } }, 400); saveProjectSoon(); }
 function restore() {
+  try { S.pid = localStorage.getItem('akeiby-pid') || null; } catch (e) { }
   let p = null; try { p = JSON.parse(localStorage.getItem('akeiby-pkg-v2') || 'null'); } catch (e) { }
   if (p && p.v) { loadProject(p).catch(() => { }); return; }
   // earlier version of this tool: bring over the dieline and copy, then lay out with the new design
