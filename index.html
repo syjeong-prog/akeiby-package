@@ -1028,10 +1028,7 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
       prims(bar, brand); const bb = elBox(bar, brand);
       bar.x = (B.x0 + B.x1) / 2 - bb.w / 2; bar.y = (B.y0 + B.y1) / 2 - bb.h / 2;
       E.push(bar);
-    } else if (a.bottom) {
-      const w = (a.bottom.x1 - a.bottom.x0) * .4, h = w * LR;
-      E.push({ id: id(), type: 'logo', x: (a.bottom.x0 + a.bottom.x1) / 2 - w / 2, y: (a.bottom.y0 + a.bottom.y1) / 2 - h / 2, w, fill: 'white' });
-    }
+    }   // 아랫면에는 로고를 넣지 않음 (정육면체는 바코드만)
     // Pantone chip, outside the dieline (always)
     E.push(...pantoneChip(a, brand));
     return E;
