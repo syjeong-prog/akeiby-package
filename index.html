@@ -846,6 +846,8 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
     if (F) {
       const s = a.W / 100, x = F.x0 + SM.h, lw = Math.min(84 * s, F.x1 - F.x0 - 2 * SM.h), ly = top + SM.v;
       const k9 = .89, p = 30, gU = 2 * p + 26 * k9, bm = SM.v;
+      // 정육면체처럼 앞면이 정사각형에 가까우면(높이 ≤ 가로×1.2) 아이콘 3개 한 줄
+      const ROW = a.H <= a.W * 1.2, gH = ROW ? 26 * k9 : gU, ICONS = ROW ? ICONS9.slice(0, 3) : ICONS9;
       const build = (ts) => {
         const fLogo = { id: id(), type: 'logo', x, y: ly, w: lw, fill: 'navy' };
         const lb = ly + lw * LR;
@@ -853,7 +855,7 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
         const fKo = T({ x, base: lb + 16.7 * ts, size: pt(11) * ts, font: 'pt-k', track: -40, fill: 'navy', text: nameKo, w: lw, bind: 'nameKo', after: fEn.id, gap: 1.25 * ts });
         const fQ = T({ x, base: lb + 22.0 * ts, size: pt(9) * ts, font: 'pt-m', track: 0, fill: 'navy', text: qty, w: lw, bind: 'qty', after: fKo.id, gap: 0.88 * ts });
         const hb = bottomOf([fEn, fKo, fQ], brand) + SM.h;
-        const gs = Math.max(0.05, Math.min(s, (F.x1 - F.x0 - 2 * SM.h) / gU, (bot - bm - hb) / gU));
+        const gs = Math.max(0.05, Math.min(s, (F.x1 - F.x0 - 2 * SM.h) / gU, (bot - bm - hb) / gH));
         return { head: [fLogo, fEn, fKo, fQ], gs };
       };
       const tsN = Math.min(s, 1.45), tsF = Math.max(7 / 9, tsN);
@@ -862,14 +864,21 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
       E.push(...tag(r.head, 'F-head'));
       // 9칸 아이콘: 승인된 비율(크기 .89, 간격 30) — 맨 아랫줄은 안전 영역 아랫선에, 크기는 제품명 아래 남는 공간에 맞춤
       const gs = r.gs, gx = F.x0 + (F.x1 - F.x0 - gU * gs) / 2;
-      E.push(...tag(ICONS9.map((k, i) => ({ id: id(), type: 'icon', name: k, x: gx + (i % 3) * p * gs, y: bot - bm - (26 * k9 + (2 - Math.floor(i / 3)) * p) * gs, s: k9 * gs, map: {} })), 'F-foot'));
+      const rows = ICONS.length / 3;
+      E.push(...tag(ICONS.map((k, i) => ({ id: id(), type: 'icon', name: k, x: gx + (i % 3) * p * gs, y: bot - bm - (26 * k9 + (rows - 1 - Math.floor(i / 3)) * p) * gs, s: k9 * gs, map: {} })), 'F-foot'));
     }
     // SIDES: 아이콘 2개(크기 .9, 간격 35.3) — 위쪽 글자/로고 아래 공간에 맞춰 크기를 정함
-    const sideIcons = (P, t, n1, n2, hb) => {
-      const k = .9, pw = P.x1 - P.x0, lb = SM.v, U = 35.3 + 26 * k;
-      const u = Math.max(0.05, Math.min(t, (pw - 2 * SM.h) / (26 * k), (bot - lb - hb - SM.h) / U)), x = P.x0 + (pw - 26 * k * u) / 2;
-      E.push(...tag([{ id: id(), type: 'icon', name: n1, x, y: bot - lb - U * u, s: k * u, map: { navy: 'white' } },
-        { id: id(), type: 'icon', name: n2, x, y: bot - lb - 26 * k * u, s: k * u, map: { navy: 'white' } }], P.role + '-foot'));
+    // 양 옆면 아이콘은 같은 크기로: 두 면에서 들어갈 수 있는 크기 중 작은 쪽
+    const sideK = .9, sideU = 35.3 + 26 * sideK, sideJobs = [];
+    const sideFit = (P, t, hb) => Math.max(0.05, Math.min(t, (P.x1 - P.x0 - 2 * SM.h) / (26 * sideK), (bot - SM.v - hb - SM.h) / sideU));
+    const sideIcons = (P, t, n1, n2, hb) => sideJobs.push({ P, n1, n2, u: sideFit(P, t, hb) });
+    const placeSideIcons = () => {
+      const u = Math.min(...sideJobs.map(j => j.u));
+      for (const { P, n1, n2 } of sideJobs) {
+        const x = P.x0 + (P.x1 - P.x0 - 26 * sideK * u) / 2, lb = SM.v;
+        E.push(...tag([{ id: id(), type: 'icon', name: n1, x, y: bot - lb - sideU * u, s: sideK * u, map: { navy: 'white' } },
+          { id: id(), type: 'icon', name: n2, x, y: bot - lb - 26 * sideK * u, s: sideK * u, map: { navy: 'white' } }], P.role + '-foot'));
+      }
     };
     if (R) {
       const t = a.D / 50, tt = keep7 ? Math.max(7 / 9, Math.min(t, 1.45)) : Math.min(t, 1.45), x = R.x0 + SM.h;
@@ -884,6 +893,7 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
       E.push({ id: id(), type: 'logo', x: L.x0 + SM.h, y: ly, w: lw, fill: 'white', blk: 'L-head' });
       sideIcons(L, t, 'hanger', 'plant', ly + lw * LR);
     }
+    if (sideJobs.length) placeSideIcons();
     // BACK  (reference: logo 46w, KO 14.7pt Black -40, qty 12pt Medium, copy, barcode, 분리배출)
     if (K) {
       const s = a.W / 100, ts = keep7 ? Math.max(7 / 12.02, Math.min(s, 1.45)) : Math.min(s, 1.45), m = SM.h, mv = SM.v, x = K.x0 + m, ly = top + SM.v;
