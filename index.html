@@ -841,17 +841,27 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
     const nameKo = stripBrand(copy.nameKo) || '제품명', nameEn = stripBrand(copy.nameEn) || 'Product name', qty = copy.qty || '';
     const pt = v => v * PTMM;
     // FRONT  (reference: EN 9pt Medium -10, KO 11pt Black -40, qty 9pt Medium)
+    // 제목 글자 7pt 하한: 지키면 아이콘이 원래 비율보다 줄어드는 작은 상자는 하한을 풀고 전체를 상자 비율대로 줄여 배치를 유지
+    let keep7 = true;
     if (F) {
-      const s = a.W / 100, ts = Math.max(7 / 9, Math.min(s, 1.45)), x = F.x0 + SM.h, lw = Math.min(84 * s, F.x1 - F.x0 - 2 * SM.h), ly = top + SM.v;
-      const fLogo = { id: id(), type: 'logo', x, y: ly, w: lw, fill: 'navy' };
-      const lb = ly + lw * LR;
-      const fEn = T({ x, base: lb + 10.7 * ts, size: pt(9) * ts, font: 'pt-m', track: -10, fill: 'navy', text: nameEn, w: lw, bind: 'nameEn' });
-      const fKo = T({ x, base: lb + 16.7 * ts, size: pt(11) * ts, font: 'pt-k', track: -40, fill: 'navy', text: nameKo, w: lw, bind: 'nameKo', after: fEn.id, gap: 1.25 * ts });
-      const fQ = T({ x, base: lb + 22.0 * ts, size: pt(9) * ts, font: 'pt-m', track: 0, fill: 'navy', text: qty, w: lw, bind: 'qty', after: fKo.id, gap: 0.88 * ts });
-      E.push(...tag([fLogo, fEn, fKo, fQ], 'F-head'));
+      const s = a.W / 100, x = F.x0 + SM.h, lw = Math.min(84 * s, F.x1 - F.x0 - 2 * SM.h), ly = top + SM.v;
+      const k9 = .89, p = 30, gU = 2 * p + 26 * k9, bm = SM.v;
+      const build = (ts) => {
+        const fLogo = { id: id(), type: 'logo', x, y: ly, w: lw, fill: 'navy' };
+        const lb = ly + lw * LR;
+        const fEn = T({ x, base: lb + 10.7 * ts, size: pt(9) * ts, font: 'pt-m', track: -10, fill: 'navy', text: nameEn, w: lw, bind: 'nameEn' });
+        const fKo = T({ x, base: lb + 16.7 * ts, size: pt(11) * ts, font: 'pt-k', track: -40, fill: 'navy', text: nameKo, w: lw, bind: 'nameKo', after: fEn.id, gap: 1.25 * ts });
+        const fQ = T({ x, base: lb + 22.0 * ts, size: pt(9) * ts, font: 'pt-m', track: 0, fill: 'navy', text: qty, w: lw, bind: 'qty', after: fKo.id, gap: 0.88 * ts });
+        const hb = bottomOf([fEn, fKo, fQ], brand) + SM.h;
+        const gs = Math.max(0.05, Math.min(s, (F.x1 - F.x0 - 2 * SM.h) / gU, (bot - bm - hb) / gU));
+        return { head: [fLogo, fEn, fKo, fQ], gs };
+      };
+      const tsN = Math.min(s, 1.45), tsF = Math.max(7 / 9, tsN);
+      let r = build(tsF);
+      if (tsF > tsN && r.gs < Math.min(s, (F.x1 - F.x0 - 2 * SM.h) / gU) - 1e-6) { keep7 = false; r = build(tsN); }
+      E.push(...tag(r.head, 'F-head'));
       // 9칸 아이콘: 승인된 비율(크기 .89, 간격 30) — 맨 아랫줄은 안전 영역 아랫선에, 크기는 제품명 아래 남는 공간에 맞춤
-      const k9 = .89, p = 30, gU = 2 * p + 26 * k9, bm = SM.v, hb = bottomOf([fEn, fKo, fQ], brand) + SM.h;
-      const gs = Math.max(0.05, Math.min(s, (F.x1 - F.x0 - 2 * SM.h) / gU, (bot - bm - hb) / gU)), gx = F.x0 + (F.x1 - F.x0 - gU * gs) / 2;
+      const gs = r.gs, gx = F.x0 + (F.x1 - F.x0 - gU * gs) / 2;
       E.push(...tag(ICONS9.map((k, i) => ({ id: id(), type: 'icon', name: k, x: gx + (i % 3) * p * gs, y: bot - bm - (26 * k9 + (2 - Math.floor(i / 3)) * p) * gs, s: k9 * gs, map: {} })), 'F-foot'));
     }
     // SIDES: 아이콘 2개(크기 .9, 간격 35.3) — 위쪽 글자/로고 아래 공간에 맞춰 크기를 정함
@@ -862,7 +872,7 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
         { id: id(), type: 'icon', name: n2, x, y: bot - lb - 26 * k * u, s: k * u, map: { navy: 'white' } }], P.role + '-foot'));
     };
     if (R) {
-      const t = a.D / 50, tt = Math.max(7 / 9, Math.min(t, 1.45)), x = R.x0 + SM.h;
+      const t = a.D / 50, tt = keep7 ? Math.max(7 / 9, Math.min(t, 1.45)) : Math.min(t, 1.45), x = R.x0 + SM.h;
       const sEn = T({ x, base: top + 12.2 * tt, size: pt(9) * tt, font: 'pt-m', track: -10, fill: 'white', text: nameEn, w: Math.min(38 * t, R.x1 - R.x0 - 2 * SM.h), bind: 'nameEn' });
       const sKo = T({ x, base: top + 17.4 * tt, size: pt(9) * tt, font: 'pt-k', track: -40, fill: 'white', text: nameKo, w: Math.min(38 * t, R.x1 - R.x0 - 2 * SM.h), bind: 'nameKo', after: sEn.id, gap: 1.05 * tt });
       E.push(...tag([sEn, sKo], 'R-head'));
@@ -876,7 +886,7 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
     }
     // BACK  (reference: logo 46w, KO 14.7pt Black -40, qty 12pt Medium, copy, barcode, 분리배출)
     if (K) {
-      const s = a.W / 100, ts = Math.max(7 / 12.02, Math.min(s, 1.45)), m = SM.h, mv = SM.v, x = K.x0 + m, ly = top + SM.v;
+      const s = a.W / 100, ts = keep7 ? Math.max(7 / 12.02, Math.min(s, 1.45)) : Math.min(s, 1.45), m = SM.h, mv = SM.v, x = K.x0 + m, ly = top + SM.v;
       E.push({ id: id(), type: 'logo', x, y: ly, w: 46 * s, fill: 'navy', blk: 'K-head' });
       const lb = ly + 46 * s * LR;
       const bKo = T({ x, base: lb + 11.5 * ts, size: pt(14.69) * ts, font: 'pt-k', track: -40, fill: 'navy', text: nameKo, w: a.W - 2 * m, bind: 'nameKo' });
@@ -1363,7 +1373,7 @@ function clampAll() {
     if (U.w > zw + 0.01 || U.h > zh + 0.01) {
       // 줄일 때 기준점: 바닥 쪽 묶음은 아랫선, 위쪽 묶음은 윗선에 붙은 채로 줄임
       // 제목 글자는 7pt 밑으로 줄이지 않음 (본문 문안 상자는 따로 6pt 규칙)
-      const tmin = Math.max(0, ...els.filter(x => x.type === 'text' && !x.role).map(x => 7 * 25.4 / 72 / x.size));
+      const tmin = S.a && Engine.safe(S.a).k < 0.8 ? 0 : Math.max(0, ...els.filter(x => x.type === 'text' && !x.role).map(x => 7 * 25.4 / 72 / x.size));
       const f = Math.max(Math.min(zw / U.w, zh / U.h), Math.min(1, tmin)), foot = U.y + U.h / 2 > (z.y0 + z.y1) / 2;
       const ax = U.x + U.w / 2, ay = foot ? Math.min(U.y + U.h, z.y1) : Math.max(U.y, z.y0);
       for (const el of els) { const b = Engine.elBox(el, BRAND); scaleEl(el, f, ax + (b.x - ax) * f, ay + (b.y - ay) * f); }
