@@ -677,7 +677,8 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
     return { cmds, w: cx - x };
   }
   // rich line wrapping. runs: [{t,font}]; returns lines of [{t,font}]
-  function wrapRuns(runs, size, track, width, indent) {
+  // maxWs: 양끝 맞춤할 때 띄어쓰기를 이만큼보다 더 벌려야 하면, 다음 한글 낱말을 글자 단위로 나눠 줄을 채움
+  function wrapRuns(runs, size, track, width, indent, maxWs) {
     const toks = [];
     for (const r of runs) for (const tk of r.t.split(/(\s+)/)) if (tk) toks.push({ t: tk, font: r.font, sp: /^\s+$/.test(tk) });
     const lines = []; let cur = [], w = 0;
@@ -688,6 +689,18 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
       let tw = runWidth(tk.font, tk.t, size, track);
       if (w + tw <= lw() + 1e-6) { cur.push(tk); w += tw; continue; }
       if (tk.sp) { push(); continue; }
+      if (maxWs && cur.length && /[가-힣]/.test(tk.t)) {
+        let k = cur.length; while (k && cur[k - 1].sp) k--;
+        const body = cur.slice(0, k), bw = body.reduce((s, q) => s + runWidth(q.font, q.t, size, track), 0);
+        const nsp = body.filter(q => q.sp).reduce((s, q) => s + q.t.length, 0), free = lw() - bw;
+        if (!nsp || free / nsp > maxWs) {
+          // 이 줄 끝에 들어가는 만큼 글자를 붙이고 나머지는 다음 줄로 (앞 공백 포함)
+          const sp = cur.slice(k), spw = sp.reduce((s, q) => s + runWidth(q.font, q.t, size, track), 0);
+          const chars = Array.from(tk.t); let part = '';
+          for (const ch of chars) { if (bw + spw + runWidth(tk.font, part + ch, size, track) > lw() + 1e-6) break; part += ch; }
+          if (part.length >= 1 && part.length < chars.length) { cur.push({ t: part, font: tk.font }); push(); tk = { t: chars.slice(part.length).join(''), font: tk.font }; tw = runWidth(tk.font, tk.t, size, track); cur.push(tk); w = tw; continue; }
+        }
+      }
       if (cur.length) push();
       // word longer than line: split by characters
       if (tw > lw()) {
@@ -706,14 +719,25 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
     return lines.map(l => l.reduce((a, t) => { const p = a[a.length - 1]; if (p && p.font === t.font) p.t += t.t; else a.push({ t: t.t, font: t.font }); return a; }, []));
   }
   function lineWidth(line, size, track) { return line.reduce((s, r) => s + runWidth(r.font, r.t, size, track), 0); }
-  function drawLine(line, x, y, size, track) {
-    let cx = x; const cmds = [];
-    for (const r of line) { const o = runCmds(r.font, r.t, cx, y, size, track); cmds.push(...o.cmds); cx += o.w; }
+  // 줄을 낱말 단위로 늘어놓음: ws = 띄어쓰기마다 더할 폭(양끝 맞춤)
+  function lineToks(line, size, track, ws) {
+    const out = []; let cx = 0;
+    for (const r of line) for (const p of r.t.split(/( +)/)) {
+      if (!p) continue;
+      if (/^ +$/.test(p)) { cx += runWidth(r.font, p, size, track) + (ws || 0) * p.length; continue; }
+      out.push({ t: p, font: r.font, dx: cx }); cx += runWidth(r.font, p, size, track);
+    }
+    return out;
+  }
+  function drawLine(line, x, y, size, track, ws) {
+    const cmds = [];
+    if (!ws) { let cx = x; for (const r of line) { const o = runCmds(r.font, r.t, cx, y, size, track); cmds.push(...o.cmds); cx += o.w; } return cmds; }
+    for (const k of lineToks(line, size, track, ws)) cmds.push(...runCmds(k.font, k.t, x + k.dx, y, size, track).cmds);
     return cmds;
   }
   // 글자 줄 목록 (글자 그대로 내보낼 때 씀): [{ line, x, y(기준선), size, track }]
   function textLines(el) {
-    if (el.type === 'flow') return fitFlow(el).lines.map(L => ({ line: L.line, x: L.x, y: L.y, size: L.size, track: L.track != null ? L.track : el.track || 0, fill: L.fill }));
+    if (el.type === 'flow') return fitFlow(el).lines.map(L => ({ line: L.line, x: L.x, y: L.y, size: L.size, track: L.track != null ? L.track : el.track || 0, fill: L.fill, ws: L.ws || 0 }));
     const lines = [];
     for (const para of (el.text || '').split('\n')) {
       const runs = [{ t: para, font: el.font }];
@@ -850,16 +874,24 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
       }
       const sz = b.kind === 'head' ? size * (el.headScale || 1.08) : size;
       // wrapped lines start flush left (no hanging indent)
-      let trk = el.track || 0, lines = wrapRuns(b.runs, sz, trk, C[col].w, 0);
+      const MW = el.justify !== false && b.kind !== 'head' ? sz * 0.5 : 0;
+      let trk = el.track || 0, lines = wrapRuns(b.runs, sz, trk, C[col].w, 0, MW);
       // 한 줄을 살짝 넘치는 문장은 자간을 조금 더 좁혀 한 줄로 (el.squeeze: 가장 좁힐 자간)
-      if (lines.length === 2 && el.squeeze != null) { const l2 = wrapRuns(b.runs, sz, el.squeeze, C[col].w, 0); if (l2.length === 1) { lines = l2; trk = el.squeeze; } }
+      if (lines.length === 2 && el.squeeze != null) { const l2 = wrapRuns(b.runs, sz, el.squeeze, C[col].w, 0, MW); if (l2.length === 1) { lines = l2; trk = el.squeeze; } }
       const before = b.kind === 'head' && !first && !RL ? size * 0.5 : 0;
       const need = before + lines.length * lh + (b.kind === 'head' ? lh : 0); // keep head with next line
-      if (y + need > C[col].h + 1e-6 && !first) { nextCol(); if (!ok) break; if (Math.abs(C[col].w - C[col - 1].w) > 0.5) lines = wrapRuns(b.runs, sz, trk, C[col].w, 0); }
+      if (y + need > C[col].h + 1e-6 && !first) { nextCol(); if (!ok) break; if (Math.abs(C[col].w - C[col - 1].w) > 0.5) lines = wrapRuns(b.runs, sz, trk, C[col].w, 0, MW); }
       y += first ? 0 : before;
-      for (const ln of lines) {
+      for (let li = 0; li < lines.length; li++) {
+        const ln = lines[li];
         if (y + lh > C[col].h + 1e-6) { nextCol(); if (!ok) break; }
-        out.push({ col, x: C[col].x, y: C[col].y + y + sz * 0.88, line: ln, size: sz, fill: C[col].fill, track: trk });
+        // 양끝 맞춤: 문단의 마지막 줄·제목이 아니면 띄어쓰기를 늘려 줄 끝 빈칸을 없앰 (el.justify === false면 끔)
+        let ws = 0;
+        if (el.justify !== false && b.kind !== 'head' && li < lines.length - 1) {
+          const nsp = ln.reduce((s, r) => s + (r.t.match(/ /g) || []).length, 0), free = C[col].w - lineWidth(ln, sz, trk);
+          if (nsp && free > 0) ws = Math.min(free / nsp, sz * 1.2);
+        }
+        out.push({ col, x: C[col].x, y: C[col].y + y + sz * 0.88, line: ln, size: sz, fill: C[col].fill, track: trk, ws });
         lastBase = C[col].y + y + sz * 0.88;
         y += lh; first = false;
       }
@@ -931,7 +963,7 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
     } else if (el.type === 'flow') {
       const r = fitFlow(el); el._overflow = !!r.overflow;
       const byFill = {};
-      for (const L of r.lines) (byFill[L.fill || el.fill] || (byFill[L.fill || el.fill] = [])).push(...drawLine(L.line, L.x, L.y, L.size, L.track != null ? L.track : el.track || 0));
+      for (const L of r.lines) (byFill[L.fill || el.fill] || (byFill[L.fill || el.fill] = [])).push(...drawLine(L.line, L.x, L.y, L.size, L.track != null ? L.track : el.track || 0, L.ws || 0));
       for (const [f, cmds] of Object.entries(byFill)) add(cmds, f);
       for (const q of r.rules || []) P.push({ cmds: rectCmds(q.x, q.y, q.w, q.h), fill: el.ruleFill || el.fill, eo: false, rule: true });
     } else if (el.type === 'art') {   // 브랜드 그림(로고·도장 등): brand.art[name], 부분마다 색 (el.map으로 바꿀 수 있음)
@@ -1451,9 +1483,11 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
         if (el.hidden) continue;
         if (live && ((el.type === 'text' && !el.rot) || el.type === 'flow')) {
           for (const L of textLines(el)) {
+            const toks = L.ws ? lineToks(L.line, L.size, L.track, L.ws).map(k => ({ t: k.t, font: k.font, x: L.x + k.dx })) : null;
             let cx = L.x;
-            for (const r of L.line) {
+            for (const r of (toks || L.line)) {
               if (!r.t) continue;
+              if (toks) cx = r.x;
               const { f, key } = await pfont(r.font);
               const opt = overprintBlack && (L.fill || el.fill) === 'black';
               if (opt) ops.push(op('q'), op('gs', [PDFName.of('GOP')]));
