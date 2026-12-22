@@ -28,6 +28,22 @@ header .sp{flex:1}
 #brandSel button.on{background:#fff;color:var(--navy)}
 #brandSel button.soon{opacity:.55}
 @media(max-width:1650px){#brandSub{display:none}}
+#goHome{cursor:pointer}
+#home{position:fixed;inset:0;z-index:50;background:var(--bg);display:none;align-items:center;justify-content:center;padding:24px}
+#home.on{display:flex}
+#home .hw{text-align:center;max-width:980px;width:100%}
+#home h1{font-size:28px;margin:0 0 8px;letter-spacing:-.4px}
+#home p{margin:0 0 28px;opacity:.7}
+#home .hb{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+#home .hb button{background:var(--c);color:#fff;border:0;border-radius:18px;min-height:200px;padding:24px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;cursor:pointer;transition:transform .12s,box-shadow .12s;box-shadow:0 6px 18px #0002}
+#home .hb button:hover{transform:translateY(-3px);box-shadow:0 10px 26px #0003}
+#home .hb button:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+#home .hb b{font-size:30px;letter-spacing:1px}
+#home .hb span{font-size:13px;opacity:.85}
+#home .hb button.soon{cursor:default;opacity:.6}
+#home .hb button.soon:hover{transform:none;box-shadow:0 6px 18px #0002}
+#home .hl{margin-top:22px;font-size:13px}
+@media(max-width:720px){#home .hb{grid-template-columns:1fr}#home .hb button{min-height:110px}}
 #brandSel small{font-weight:500;font-size:10px;opacity:.8}
 header button{background:#fff;color:var(--navy);border:0;border-radius:8px;padding:8px 14px;font-weight:700;min-height:38px}
 header button.ghost{background:transparent;color:#fff;border:1px solid #ffffff66}
@@ -128,10 +144,19 @@ table.roles select{padding:4px 6px;font-size:12px}
 #bInsp{display:none}
 @media(max-width:1100px){#bInsp{display:inline-block}#main{grid-template-columns:290px minmax(0,1fr)}aside.r{position:absolute;right:0;top:56px;bottom:0;width:280px;z-index:3;display:none}aside.r.on{display:block}}
 </style>
+<div id="home" class="on" role="dialog" aria-label="브랜드 고르기">
+  <div class="hw">
+    <div class="hb">
+      <button data-b="akeiby" style="--c:#1f3a93"><b>AKEIBY</b><span>아케이바이 · PANTONE 2736 C</span></button>
+      <button data-b="simpleef" style="--c:#00843D"><b>SIMPLEEF</b><span>심플리프 · PANTONE 348 C · 1655 C</span></button>
+      <button data-b="saloom" class="soon" style="--c:#8a8f9c" aria-disabled="true"><b>SALOOM</b><span>살룸 · 준비 중</span></button>
+    </div>
+  </div>
+</div>
 <div id="app">
 <header>
-  <h1>단상자 인쇄파일 자동 작업기</h1>
-  <div id="brandSel" role="tablist" aria-label="브랜드"><button data-b="akeiby" class="on">AKEIBY</button><button data-b="simpleef">SIMPLEEF</button><button data-b="saloom" class="soon" title="디자인이 정해지면 추가돼요">SALOOM <small>준비 중</small></button></div>
+  <h1 id="goHome" title="처음 화면으로">단상자 인쇄파일 자동 작업기</h1>
+  <button id="brandNow" class="ghost" title="처음 화면에서 브랜드 바꾸기">AKEIBY ▾</button>
   <span id="brandSub" style="opacity:.75;font-size:12px">AKEIBY_아케이라인_단상자_시안1 기준 · PANTONE 2736 C</span>
   <span class="sp"></span>
   <button class="ghost" id="bProj">작업 목록</button>
@@ -1445,7 +1470,7 @@ const BRAND_INFO = {
 function useBrand(id) {
   if (!BRANDS[id]) id = 'akeiby';
   S.brand = id; BRAND = BRANDS[id];
-  document.querySelectorAll('#brandSel button[data-b]').forEach(b => b.classList.toggle('on', b.dataset.b === id));
+  if ($('brandNow')) $('brandNow').textContent = (BRANDS[id].nameEn || id) + ' ▾';
   const theme = BRAND.colors[BRAND.primary] || {}; document.documentElement.style.setProperty('--navy', theme.hex || '#1F3A93');
   if ($('brandSub')) $('brandSub').textContent = BRAND_INFO[id] || '';
   if ($('spotNote')) $('spotNote').innerHTML = id === 'akeiby' ? '<b>팬톤 표기</b> · 블루 = PANTONE 2736 C (C100 M85 Y0 K10)<br>칼선 밖에 팬톤 칩과 ‘2736C’ 표기가 항상 들어가요.'
@@ -1460,15 +1485,27 @@ const ask = m => new Promise(r => { $('dlgMsg').textContent = m; $('dlg').classL
 const b64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
 const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 
-/* ---------- 브랜드 바꾸기 ---------- */
-document.querySelectorAll('#brandSel button[data-b]').forEach(b => b.onclick = async () => {
+/* ---------- 처음 화면: 브랜드 고르기 ---------- */
+const showHome = () => { $('home').classList.add('on'); const b = document.querySelector(`#home button[data-b="${S.brand}"]`); if (b) b.focus(); };
+$('goHome').onclick = showHome; $('brandNow').onclick = showHome;
+document.querySelectorAll('#home button[data-b]').forEach(b => b.onclick = async () => {
   const id = b.dataset.b;
   if (!BRANDS[id]) return toast(id === 'saloom' ? '살룸은 디자인이 정해지면 추가할게요' : '준비 중인 브랜드예요', 3500);
-  if (id === S.brand) return;
-  if (S.a && S.els.some(e => e.role !== 'chip') && !(await ask(`${BRANDS[id].nameEn}로 바꾸면 지금 캔버스를 ${BRANDS[id].nameEn} 디자인으로 새로 앉혀요. 계속할까요? (문안·바코드·올린 마크 파일은 그대로예요)`))) return;
-  useBrand(id);
-  if (S.a) autoLayout(); else { render(); save(); }
-  toast(`${BRAND.nameEn} 디자인으로 바꿨어요`);
+  for (let i = 0; i < 100 && !ready; i++) await new Promise(r => setTimeout(r, 50));
+  // 1) 지금 열린 작업이 같은 브랜드면 그대로
+  if (S.brand === id && (S.g || !S.pid)) { useBrand(id); $('home').classList.remove('on'); return; }
+  // 2) 그 브랜드로 가장 최근에 한 작업이 있으면 이어서
+  let list = []; try { list = await pdo('readonly', s => s.getAll()); } catch (e) { }
+  const last = list.filter(p => (p.data && p.data.brand || 'akeiby') === id).sort((x, y) => y.updated - x.updated)[0];
+  if (last) {
+    clearTimeout(pSaveT); S.pid = last.id; S.pname = last.custom ? last.name : ''; try { localStorage.setItem('akeiby-pid', last.id); } catch (e) { }
+    S.undo = []; S.redo = []; await loadProject(last.data); save(); $('home').classList.remove('on');
+    return toast(`‘${last.name}’ 작업을 이어서 열었어요`);
+  }
+  if (!S.g) { useBrand(id); render(); $('home').classList.remove('on'); return; }
+  // 3) 처음이면 그 브랜드로 새 작업
+  clearTimeout(pSaveT); try { localStorage.removeItem('akeiby-pid'); localStorage.removeItem('akeiby-pkg-v2'); sessionStorage.setItem('ak-start', id); } catch (e) { }
+  location.reload();
 });
 /* ---------- boot ---------- */
 (async () => {
@@ -1485,7 +1522,8 @@ document.querySelectorAll('#brandSel button[data-b]').forEach(b => b.onclick = a
     else await Promise.all([['pt-r', 'pt-reg.otf'], ['pt-m', 'pt-med.otf'], ['pt-b', 'pt-bol.otf'], ['pt-k', 'pt-bla.otf'], ['pt-s', 'pt-sem.otf']].map(async ([k, f]) => { F[k] = opentype.parse(await (await fetch(f)).arrayBuffer()); }));
     gsInit();
     Engine.setFonts(F); ready = true;
-    restore();
+    let st = null; try { st = sessionStorage.getItem('ak-start'); sessionStorage.removeItem('ak-start'); } catch (e) { }
+    if (st && BRANDS[st]) { useBrand(st); $('home').classList.remove('on'); copyToForm(); } else restore();
   } catch (e) { toast('준비 중 오류: ' + e.message, 8000); }
 })();
 
