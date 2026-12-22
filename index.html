@@ -2761,14 +2761,23 @@ $('bPng').onclick = async () => {
 };
 $('bSave').onclick = () => download(fileName('작업파일') + '.json', JSON.stringify(project()), 'application/json');
 $('bOpen').onclick = () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,application/json'; i.onchange = async () => { try { await loadProject(JSON.parse(await i.files[0].text())); toast('작업파일을 열었어요'); } catch (e) { toast('열지 못했어요: ' + e.message); } }; i.click(); };
-function project() { return { v: 2, brand: S.brand || 'akeiby', url: ($('slUrl') || {}).value || '', lkNo: ($('lkNo') || {}).value || '', file: S.file ? { name: S.file.name, b64: b64(S.file.bytes) } : null, copy: S.copy, spot: S.spot, marks: S.marks, live: S.live, op: S.op, glueBlank: S.glueBlank, rev: S.rev || 0, els: S.els, roles: S.a ? S.a.cols.map(c => c.role) : null }; }
+function project() { return { v: 2, brand: S.brand || 'akeiby', url: ($('slUrl') || {}).value || '', lkNo: ($('lkNo') || {}).value || '', file: S.file ? { name: S.file.name, b64: b64(S.file.bytes) } : null, copy: S.copy, spot: S.spot, marks: S.marks, live: S.live, op: S.op, glueBlank: S.glueBlank, rev: S.rev || 0, els: S.els, roles: S.a ? S.a.cols.map(c => c.role) : null, dim: S.a ? [S.a.W, S.a.D, S.a.H, S.a.cols.length] : null }; }
 async function loadProject(p) {
   useBrand(p.brand || 'akeiby');
   S.copy = Object.assign(S.copy, p.copy || {}); S.spot = true; /* 아케이바이 블루는 항상 별색(PANTONE 2736 C) */ S.marks = p.marks !== false; S.live = p.live !== false; S.op = p.op !== false; S.glueBlank = !!p.glueBlank; S.rev = p.rev || 0; copyToForm();
   if ($('slUrl')) { $('slUrl').value = p.url || ''; $('lkNo').value = p.lkNo || ''; }
   S.els = p.els || [];
-  if (p.file) { await setDie(p.file.name, unb64(p.file.b64), false); if (p.roles) p.roles.forEach((r, i) => { if (S.a.cols[i]) S.a.cols[i].role = r; }); dieInfo(); }
+  let redo = false;
+  if (p.file) {
+    await setDie(p.file.name, unb64(p.file.b64), false);
+    // 칼선 읽는 방식이 좋아져서 면 구성이 저장 때와 달라졌으면(면 개수·크기) 예전 배치는 버리고 새로 앉힘. 문안은 그대로
+    const d = p.dim, a = S.a;
+    redo = (p.roles && p.roles.length !== a.cols.length) || (d && (d[3] !== a.cols.length || Math.abs(d[2] - a.H) > 1 || Math.abs(d[0] - a.W) > 1));
+    if (p.roles && !redo) p.roles.forEach((r, i) => { if (S.a.cols[i]) S.a.cols[i].role = r; });
+    dieInfo();
+  }
   render();
+  if (redo) { autoLayout(); toast('칼선을 더 정확히 읽게 돼서 디자인을 새로 앉혔어요 (문안은 그대로예요)', 5000); }
 }
 
 /* ---------- 작업 목록: 제품별 작업을 이 브라우저(IndexedDB)에 여러 개 보관 ---------- */
