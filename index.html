@@ -892,7 +892,10 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
   const bottomOf = (list, brand) => { stack(list, brand); return Math.max(...list.map(el => { prims(el, brand); const b = elBox(el, brand); return b.y + b.h; })); };
   const tag = (list, k) => { for (const el of list) el.blk = k; return list; };
   // 안전 여백: 가로 100mm 상자 기준 위아래 11mm · 양옆 8mm, 상자 크기(앞면 가로)에 비례
-  function safe(a) { const k = Math.max(0.3, Math.min(2, (a.W || 100) / 100)); return { h: 8 * k, v: 11 * k, k }; }
+  // 가로가 높이보다 긴 상자는 기준 시안 비율(가로:높이 = 100:150)로 봤을 때의 폭을 기준으로 크기를 잡음
+  const effW = a => (a.W > a.H ? Math.min(a.W, a.H / 1.5) : a.W) || 100;
+  const effD = a => (a.W > a.H ? Math.min(a.D, a.H / 3) : a.D) || 50;
+  function safe(a) { const k = Math.max(0.3, Math.min(2, effW(a) / 100)); return { h: 8 * k, v: 11 * k, k }; }
   function buildTemplate(a, copy, brand, opt) {
     opt = opt || {};
     const LR = brand.logo.h / brand.logo.w;
@@ -926,12 +929,13 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
     // FRONT  (reference: EN 9pt Medium -10, KO 11pt Black -40, qty 9pt Medium)
     // 제목 글자 7pt 하한: 지키면 아이콘이 원래 비율보다 줄어드는 작은 상자는 하한을 풀고 전체를 상자 비율대로 줄여 배치를 유지
     let keep7 = true;
-    const BAR_BOTTOM = !!(a.bottom && a.H <= a.W * 1.2);   // 정육면체(작은 상자)는 바코드를 아랫면에
+    const CUBE = a.H <= a.W * 1.2 && a.D >= a.W * 0.6;   // 정육면체처럼 가로·깊이·높이가 비슷한 상자
+    const BAR_BOTTOM = !!(a.bottom && CUBE);   // 정육면체(작은 상자)는 바코드를 아랫면에
     if (F) {
-      const s = a.W / 100, x = F.x0 + SM.h, lw = Math.min(84 * s, F.x1 - F.x0 - 2 * SM.h), ly = top + SM.v;
+      const s = effW(a) / 100, x = F.x0 + SM.h, lw = Math.min(84 * s, F.x1 - F.x0 - 2 * SM.h), ly = top + SM.v;
       const k9 = .89, p = 30, gU = 2 * p + 26 * k9, bm = SM.v;
       // 정육면체처럼 앞면이 정사각형에 가까우면(높이 ≤ 가로×1.2) 아이콘 3개 한 줄
-      const ROW = a.H <= a.W * 1.2, gH = ROW ? 26 * k9 : gU, ICONS = ROW ? ICONS9.slice(0, 3) : ICONS9;
+      const ROW = CUBE, gH = ROW ? 26 * k9 : gU, ICONS = ROW ? ICONS9.slice(0, 3) : ICONS9;
       const build = (ts) => {
         const fLogo = { id: id(), type: 'logo', x, y: ly, w: lw, fill: 'navy' };
         const lb = ly + lw * LR;
@@ -965,7 +969,7 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
       }
     };
     if (R) {
-      const t = a.D / 50, tt = keep7 ? Math.max(7 / 9, Math.min(t, 1.45)) : Math.min(t, 1.45), x = R.x0 + SM.h;
+      const t = effD(a) / 50, tt = keep7 ? Math.max(7 / 9, Math.min(t, 1.45)) : Math.min(t, 1.45), x = R.x0 + SM.h;
       // 제품명 글자 윗선을 안전 영역 윗선(다른 면 로고 윗선)에 맞춤
       const sEn = T({ x, base: top + SM.v + 0.72 * pt(9) * tt, size: pt(9) * tt, font: 'pt-m', track: -10, fill: 'white', text: nameEn, w: Math.min(38 * t, R.x1 - R.x0 - 2 * SM.h), bind: 'nameEn' });
       const sKo = T({ x, base: top + 17.4 * tt, size: pt(9) * tt, font: 'pt-k', track: -40, fill: 'white', text: nameKo, w: Math.min(38 * t, R.x1 - R.x0 - 2 * SM.h), bind: 'nameKo', after: sEn.id, gap: 1.05 * tt });
@@ -978,7 +982,7 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
       } else sideIcons(R, t, 'spray', 'mug', bottomOf([sEn, sKo], brand));
     }
     if (L && !BAR_BOTTOM) {
-      const t = a.D / 50;
+      const t = effD(a) / 50;
       const ly = top + SM.v, lw = Math.min(38 * t, L.x1 - L.x0 - 2 * SM.h);
       E.push({ id: id(), type: 'logo', x: L.x0 + SM.h, y: ly, w: lw, fill: 'white', blk: 'L-head' });
       sideIcons(L, t, 'hanger', 'plant', ly + lw * LR);
@@ -986,7 +990,7 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
     if (sideJobs.length) placeSideIcons();
     // BACK  (reference: logo 46w, KO 14.7pt Black -40, qty 12pt Medium, copy, barcode, 분리배출)
     if (K) {
-      const s = a.W / 100, ts = keep7 ? Math.max(7 / 12.02, Math.min(s, 1.45)) : Math.min(s, 1.45), m = SM.h, mv = SM.v, x = K.x0 + m, ly = top + SM.v;
+      const s = effW(a) / 100, ts = keep7 ? Math.max(7 / 12.02, Math.min(s, 1.45)) : Math.min(s, 1.45), m = SM.h, mv = SM.v, x = K.x0 + m, ly = top + SM.v;
       E.push({ id: id(), type: 'logo', x, y: ly, w: 46 * s, fill: 'navy', blk: 'K-head' });
       const lb = ly + 46 * s * LR;
       const bKo = T({ x, base: lb + 11.5 * ts, size: pt(14.69) * ts, font: 'pt-k', track: -40, fill: 'navy', text: nameKo, w: a.W - 2 * m, bind: 'nameKo' });
@@ -2115,7 +2119,21 @@ async function open3D() {
   const tex = { front: crop(F.x0, a.top, F.x1, a.bot), back: crop(K.x0, a.top, K.x1, a.bot), left: crop(Lc.x0, a.top, Lc.x1, a.bot), right: crop(Rc.x0, a.top, Rc.x1, a.bot) };
   if (a.lid) tex.top = crop(a.lid.x0, a.top - D, a.lid.x1, a.top);
   if (a.bottom) tex.bottom = crop(a.bottom.x0, a.bot, a.bottom.x1, a.bot + D);
-  V3.tex = tex; V3.dim = { W, D, H }; V3.lidOn = a.lid && a.lid.on; V3.botOn = a.bottom && a.bottom.on;
+  // 택배 상자형(앞뒤 날개가 가운데서 만남): 앞·뒤 날개 그림을 이어 붙여 윗면·아랫면을 만듦
+  const flaps = (top) => {
+    const h = Math.min(D / 2, top ? a.top - a.bbox.y0 : a.bbox.y1 - a.bot); if (h < 3) return null;
+    const c = document.createElement('canvas'), pw = Math.round(W * R.k), ph = Math.round(D * R.k); c.width = pw; c.height = ph; const g = c.getContext('2d');
+    const fr = top ? crop(F.x0, a.top - h, F.x1, a.top) : crop(F.x0, a.bot, F.x1, a.bot + h);
+    const bk = top ? crop(K.x0, a.top - h, K.x1, a.top) : crop(K.x0, a.bot, K.x1, a.bot + h);
+    g.fillStyle = BRAND.colors.navy.hex; g.fillRect(0, 0, pw, ph);
+    const hh = Math.round(h * R.k);
+    if (top) { g.drawImage(fr, 0, ph - hh, pw, hh); g.save(); g.translate(pw, hh); g.rotate(Math.PI); g.drawImage(bk, 0, 0, pw, hh); g.restore(); }
+    else { g.drawImage(fr, 0, 0, pw, hh); g.save(); g.translate(pw, ph); g.rotate(Math.PI); g.drawImage(bk, 0, 0, pw, hh); g.restore(); }
+    return c;
+  };
+  if (!a.lid) { tex.top = flaps(true); V3.lidOn0 = 'front'; }
+  if (!a.bottom) { tex.bottom = flaps(false); }
+  V3.tex = tex; V3.dim = { W, D, H }; V3.lidOn = (a.lid && a.lid.on) || 'front'; V3.botOn = (a.bottom && a.bottom.on) || 'front';
   $('v3d').classList.add('on'); draw3D();
 }
 function faces3D() {
