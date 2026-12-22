@@ -726,12 +726,21 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
         l = l.trim(); if (!l) continue;
         if (/디자이너가\s*해야/.test(l)) break;
         if (/<\s*앞면/.test(l) || /로고$/.test(l) || /^\(.*\)$/.test(l)) continue;
-        if (!res.nameKo && /^아케이/.test(l)) { res.nameKo = l; continue; }
-        if (!res.nameEn && /^akei/i.test(l)) { res.nameEn = l; continue; }
+        if (!res.nameKo && /^(아케이|심플리프|살룸)/.test(l)) { res.nameKo = l; continue; }
+        if (!res.nameEn && /^(akei|simpleef|saloom)/i.test(l)) { res.nameEn = l; continue; }
         res.extra.push(l.replace(/^-\s*/, ''));
       }
     }
     if (!res.nameKo && title) res.nameKo = title.text.trim().split('\n')[0].replace(/\s*\/.*$/, '');
+    // 영문 제품명: 브랜드 이름으로 시작하지 않아도, 앞면 글 중 영어로만 된 첫 줄
+    if (!res.nameEn) { const i = res.extra.findIndex(l => /^[A-Za-z][A-Za-z0-9 &'’.,()\-]+$/.test(l)); if (i >= 0) res.nameEn = res.extra.splice(i, 1)[0]; }
+    res.extra = res.extra.filter(l => l !== res.nameKo);
+    // 어느 브랜드 문안인지
+    res.brand = /심플리프|simpleef/i.test(all) ? 'simpleef' : /살룸|saloom/i.test(all) ? 'saloom' : /아케이|akei/i.test(all) ? 'akeiby' : '';
+    // 분리배출표기: 재질 (예: 비닐류마크 · 플라스틱 PP)
+    { const m = /분리\s*배출\s*표기([\s\S]{0,120})/.exec(all);
+      if (m) { const t = m[1], k = /(무색\s*페트|일반팩|종이팩|멸균팩|플라스틱|비닐류|캔류|유리|종이)/.exec(t), sub = /(바이오\s*)?(PET|HDPE|LDPE|PP|PS|OTHER)\b/i.exec(t);
+        if (k) { res.material = k[1].replace(/\s+/g, ''); res.materialSub = sub ? (sub[1] ? '바이오' : '') + sub[2].toUpperCase() : (/철/.test(t) ? '철' : /알루?미늄/.test(t) ? '알미늄' : ''); } } }
     if (back) {
       const out = []; let blank = 0;
       for (let l of cleanLines(back.text)) {
@@ -1267,7 +1276,7 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
     }
     if (a.bbox.x0 < xs0 - 1) E.push({ id: id(), type: 'rect', role: 'bg', panel: 'glue', x: a.bbox.x0 - B, y: top - B, w: xs0 - a.bbox.x0 + B + 0.01, h: H + 2 * B, fill: 'green', lock: true });
     if (a.bbox.x1 > xs1 + 1) E.push({ id: id(), type: 'rect', role: 'bg', panel: 'glue', x: xs1 - 0.01, y: top - B, w: a.bbox.x1 - xs1 + B, h: H + 2 * B, fill: 'green', lock: true });
-    const nameKo = copy.nameKo || '제품명', nameEn = (copy.nameEn || 'PRODUCT NAME').toUpperCase();
+    const nameKo = copy.nameKo || '제품명', nameEn = (copy.nameEn || 'PRODUCT NAME').replace(/^simpleef\s+/i, '').toUpperCase();   // 영문 제목엔 브랜드명을 빼고(로고가 있으니), 국문은 그대로
     const pt = v => v * PT2 * s, A = n => brand.art[n];
     const art = (name, x, y, w, o) => ({ id: id(), type: 'art', name, x, y, w, ...(o || {}) });
     // 제목 묶음 (앞·뒤 공통): 영문 30pt Bold, 국문 21.8pt Bold
@@ -1690,7 +1699,15 @@ function reviewCopy(p) {
 function applyParsed(p) {
   if (p.barcode && p.barcode !== S.copy.barcode) { S.copy.barcode = p.barcode; $('cBar').value = p.barcode; barState(); toast(`문안에서 바코드 번호 ${p.barcode}를 찾아 넣었어요`, 3500); }
   Object.assign(S.copy, { nameKo: Engine.stripBrand(p.nameKo), nameEn: Engine.stripBrand(p.nameEn), qty: p.qty || '', back: p.back || '', recycle: p.recycle !== false, notes: p.notes || [] });
+  if (p.food) S.copy.food = true;
+  if (p.material) { const k = Engine.recKey(p.material, p.materialSub, BRAND); if (k) { S.copy.material = k; S.copy.materialSub = ''; } }
   copyToForm(); save();
+}
+// 불러온 문안이 다른 브랜드 것이면 바꿀지 물어봄
+async function brandCheck(p) {
+  if (!p.brand || p.brand === S.brand || !BRANDS[p.brand]) return;
+  const nm = BRANDS[p.brand].nameEn;
+  if (await ask(`이 문안은 ${nm} 제품이에요. ${nm} 디자인으로 바꿀까요?`)) { useBrand(p.brand); if (S.a) autoLayout(); toast(`${nm} 디자인으로 바꿨어요`); }
 }
 async function loadDeck(f) {
   try {
@@ -1767,6 +1784,7 @@ if (linkBtn) linkBtn.onclick = async () => {
     if (!(await reviewCopy(parsed))) return msg('바뀐 문안을 반영하지 않았어요');
     S.rawSlide = els.map(e => e.text).filter(Boolean).join('\n\n');
     applyParsed(parsed);
+    await brandCheck(parsed);
     msg('불러왔어요: ' + (S.copy.nameKo || '(제품명 없음)'));
     if (S.els.length) { syncCopy(); toast('문안을 캔버스에 반영했어요'); }
   } catch (e) {
@@ -1805,14 +1823,14 @@ $('bSlide').onclick = async () => {
   const parsed = Engine.parseSlide(s.els);
   if (!(await reviewCopy(parsed))) return;
   S.rawSlide = s.els.map(e => e.text).join('\n\n');
-  applyParsed(parsed);
+  applyParsed(parsed); brandCheck(parsed);
   toast(`${+$('slSel').value + 1}번 슬라이드 문안을 넣었어요`);
   if (S.els.length) syncCopy();
 };
 $('bPaste').onclick = () => {
   const t = $('paste').value; if (!t.trim()) return;
   const parts = t.split(/(?=<\s*(?:앞면|뒷면))/);
-  S.rawSlide = t; applyParsed(Engine.parseSlide(parts.map((p, i) => ({ text: p, x: i, y: i })))); toast('문안을 정리했어요');
+  S.rawSlide = t; const pp = Engine.parseSlide(parts.map((p, i) => ({ text: p, x: i, y: i }))); applyParsed(pp); toast('문안을 정리했어요'); brandCheck(pp);
   if (S.els.length) syncCopy();
 };
 
@@ -1926,7 +1944,7 @@ function syncCopy() {
   for (const el of S.els) {
     if (el.bind === 'tagline' && !S.copy.tagline) continue;
     if (el.bind) el.text = (el.bind === 'nameKo' || el.bind === 'nameEn') ? (BRAND.template === 'simpleef' ? S.copy[el.bind] || '' : Engine.stripBrand(S.copy[el.bind])) : el.bind === 'back' && BRAND.template === 'simpleef' ? Engine.splitCS(S.copy.back).back : (S.copy[el.bind] || '');
-    if (el.caps && el.text) el.text = el.text.toUpperCase();
+    if (el.caps && el.text) el.text = el.text.replace(/^simpleef\s+/i, '').toUpperCase();
     if (el.type === 'barcode') el.code = S.copy.barcode || '';
     if (el.type === 'recycle') { el.material = S.copy.material || '종이'; el.sub = S.copy.materialSub || ''; el.subPt = S.copy.materialSubPt || 0; }
   }
