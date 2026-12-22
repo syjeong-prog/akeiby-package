@@ -188,7 +188,6 @@ table.roles select{padding:4px 6px;font-size:12px}
     <label class="filebtn">분리배출 공식 도안 올리기 (EPS·AI·PDF·PNG)<input type="file" id="fRecImg" accept=".eps,.ai,.pdf,.png,.jpg,.jpeg" hidden></label>
     <label class="filebtn">식품용 마크 등 다른 마크 올리기<input type="file" id="fFood" accept=".eps,.ai,.pdf,.png,.jpg,.jpeg" hidden></label>
     <div class="ok" style="margin-top:10px"><b>팬톤 표기</b> · 블루 = PANTONE 2736 C (C100 M85 Y0 K10)<br>칼선 밖에 팬톤 칩과 ‘2736C’ 표기가 항상 들어가요.</div>
-    <label class="chk"><input type="checkbox" id="cSpot"> 블루를 별색(PANTONE 2736 C)으로 출력</label>
     <label class="chk"><input type="checkbox" id="cOp" checked> 검정(K100) 글자·바코드 오버프린트 <span class="note">(판이 어긋나도 흰 틈이 안 생겨요)</span></label>
     <label class="chk"><input type="checkbox" id="cGlue"> 풀칠 자리 비우기 <span class="note">(접착 면 무인쇄)</span></label>
     <label class="chk"><input type="checkbox" id="cLive" checked> 일러스트 .ai 글자를 수정 가능하게 <span class="note">(Pretendard Regular·Medium·Bold·Black이 설치된 컴퓨터에서 열기. 끄면 예전처럼 윤곽선)</span></label>
@@ -218,7 +217,7 @@ table.roles select{padding:4px 6px;font-size:12px}
 <div id="hp" class="modal"><div class="mbox" style="max-width:560px"><div class="v3head"><b>단축키와 사용법</b><button class="btn alt" id="hpClose">닫기</button></div>
 <table class="hpt"><tr><td>끌기 / 방향키</td><td>옮기기 (⇧ 5mm씩) · ⌥ 누르고 끌면 자석 끔</td></tr><tr><td>빈 곳 끌기 · ⇧클릭</td><td>여러 개 고르기</td></tr><tr><td>오른쪽 아래 점</td><td>크기 바꾸기 (여러 개면 같이)</td></tr><tr><td>글자 더블클릭</td><td>그 자리에서 고치기 (⌘Enter 적용, Esc 취소)</td></tr><tr><td>⌘Z / ⇧⌘Z</td><td>되돌리기 / 다시 실행</td></tr><tr><td>⌘C · ⌘V · ⌘D</td><td>복사 · 붙여넣기 · 복제</td></tr><tr><td>⌘G / ⇧⌘G</td><td>그룹 묶기 / 풀기 (⌥클릭으로 그룹 안 하나만)</td></tr><tr><td>⌘B</td><td>굵게</td></tr><tr><td>⌘A · Delete</td><td>모두 선택 · 지우기</td></tr><tr><td>스페이스 + 끌기 · 휠</td><td>화면 이동 · 확대</td></tr><tr><td>툴바 ‘컬러’ 목록</td><td>C·M·Y·K·별색 판별로 잉크 보기</td></tr><tr><td>?</td><td>이 도움말</td></tr></table>
 <p class="note">안전 영역(하늘색 점선)은 상자 크기에 비례해요. 저장하기 전에 ‘검수’로 빠진 것이 없는지 확인하세요.</p></div></div>
-<div id="sepBar" hidden><span id="sepMsg"></span><button id="sepSpot" hidden>별색으로 출력하기</button><button id="sepBack">컬러로 돌아가기</button></div>
+<div id="sepBar" hidden><span id="sepMsg"></span><button id="sepBack">컬러로 돌아가기</button></div>
 <div id="pf"><div class="pfh"><b>인쇄 전 검수</b><button id="pfClose" aria-label="닫기">×</button></div><div id="pfList"></div><p class="note">항목을 누르면 해당 요소가 선택돼요.</p></div>
 <div id="v3d"><div class="v3box"><div class="v3head"><b>3D 미리보기</b><span class="note">끌어서 돌려 보세요</span><button class="btn alt" data-v3="-32,18">기본</button><button class="btn alt" data-v3="0,0">정면</button><button class="btn alt" data-v3="180,0">뒷면</button><button class="btn alt" data-v3="-32,60">위에서</button><button class="btn alt" id="v3Mock">목업 (2개)</button><button class="btn alt" id="v3Bg">배경</button><button class="btn" id="v3Save">PNG 저장</button><button class="btn alt" id="v3Close">닫기</button></div><canvas id="v3c" width="1200" height="900"></canvas></div></div>
 <div id="dlg"><div><p id="dlgMsg"></p><div class="row"><button class="btn alt" id="dlgNo">취소</button><button class="btn" id="dlgYes">진행</button></div></div></div>
@@ -1202,7 +1201,7 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
 const $ = i => document.getElementById(i);
 const NS = 'http://www.w3.org/2000/svg';
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const S = { file: null, g: null, a: null, els: [], sel: null, copy: { nameKo: '', nameEn: '', qty: '', back: '', recycle: true, material: '종이', materialSub: '', barcode: '', notes: [] }, slides: [], showCut: true, undo: [], redo: [], vb: null, spot: false };
+const S = { spot: true, file: null, g: null, a: null, els: [], sel: null, copy: { nameKo: '', nameEn: '', qty: '', back: '', recycle: true, material: '종이', materialSub: '', barcode: '', notes: [] }, slides: [], showCut: true, undo: [], redo: [], vb: null };
 let BRAND = window.BRAND_DATA, ready = false;
 const IN_CLAUDE = !!(window.claude && window.claude.use);
 const cuse = n => IN_CLAUDE ? window.claude.use(n) : Promise.resolve(null);
@@ -1268,12 +1267,12 @@ function dieInfo() {
 const CF = { cKo: 'nameKo', cEn: 'nameEn', cQty: 'qty', cBack: 'back', cBar: 'barcode', cMat: 'material', cSub: 'materialSub' };
 function copyToForm() {
   for (const [i, k] of Object.entries(CF)) $(i).value = S.copy[k] || (k === 'material' ? '종이' : '');
-  $('cRec').checked = S.copy.recycle !== false; $('cSpot').checked = !!S.spot; $('cMarks').checked = S.marks !== false; $('cLive').checked = S.live !== false; $('cOp').checked = S.op !== false; $('cGlue').checked = !!S.glueBlank;
+  $('cRec').checked = S.copy.recycle !== false;  $('cMarks').checked = S.marks !== false; $('cLive').checked = S.live !== false; $('cOp').checked = S.op !== false; $('cGlue').checked = !!S.glueBlank;
   $('notes').innerHTML = (S.copy.notes || []).length ? '<label>슬라이드 메모</label>' + S.copy.notes.map(n => `<div class="note memo">${esc(n)}</div>`).join('') : '';
   barState();
 }
-function formToCopy() { for (const [i, k] of Object.entries(CF)) S.copy[k] = $(i).value; S.copy.recycle = $('cRec').checked; S.spot = $('cSpot').checked; S.marks = $('cMarks').checked; S.live = $('cLive').checked; S.op = $('cOp').checked; S.glueBlank = $('cGlue').checked; }
-Object.keys(CF).concat(['cRec', 'cSpot', 'cMarks', 'cOp', 'cGlue', 'cLive']).forEach(i => $(i).addEventListener('input', () => { formToCopy(); barState(); save(); if (['cSpot', 'cOp', 'cGlue'].includes(i) && S.g) render(); }));
+function formToCopy() { for (const [i, k] of Object.entries(CF)) S.copy[k] = $(i).value; S.copy.recycle = $('cRec').checked; S.spot = true; S.marks = $('cMarks').checked; S.live = $('cLive').checked; S.op = $('cOp').checked; S.glueBlank = $('cGlue').checked; }
+Object.keys(CF).concat(['cRec', 'cMarks', 'cOp', 'cGlue', 'cLive']).forEach(i => $(i).addEventListener('input', () => { formToCopy(); barState(); save(); if (['cOp', 'cGlue'].includes(i) && S.g) render(); }));
 function barState() {
   const v = ($('cBar').value || '').replace(/\D/g, ''), g = v ? Engine.ean13(v) : null;
   $('barMsg').textContent = !v ? 'EAN-13 바코드 13자리(또는 앞 12자리)를 넣으면 벡터 바코드로 그려요.' : g ? `확인됨: ${g.digits}` + (v.length === 12 ? ' (마지막 체크 숫자 자동 계산)' : '') : '바코드 번호가 맞지 않아요. 13자리와 체크 숫자를 확인해 주세요.';
@@ -2089,7 +2088,7 @@ function printMarks() {
   }
   const d = new Date(), ds = `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
   const size = `${a.W.toFixed(0)}×${a.D.toFixed(0)}×${a.H.toFixed(0)}mm`;
-  const info = `AKEIBY · ${S.copy.nameKo || '(제품명)'} · 단상자 ${size} · 별색 ${BRAND.colors.navy.label || 'PANTONE 2736 C'}${S.spot ? ' (별색 출력)' : ' (CMYK 출력)'} · 바코드 ${S.copy.barcode || '-'} · v${S.rev || 1} · ${ds}`;
+  const info = `AKEIBY · ${S.copy.nameKo || '(제품명)'} · 단상자 ${size} · 별색 ${BRAND.colors.navy.label || 'PANTONE 2736 C'} · 바코드 ${S.copy.barcode || '-'} · v${S.rev || 1} · ${ds}`;
   const ty = y1 + off + 5 <= S.g.pageH - 2 ? y1 + off + 3 : Math.max(2, y0 - off - 6);
   M.push({ id: 'pminfo', type: 'text', layer: 'print', x: x0, y: ty, size: 6 * PT, font: 'pt-m', fill: 'black', text: info });
   return M;
@@ -2244,12 +2243,10 @@ function save3D() {
   const setSep = v => {
     S.sep = v || null; $('sepView').value = v || ''; render();
     $('sepBar').hidden = !S.sep;
-    if (S.sep) $('sepMsg').textContent = `${NAMES_SEP[S.sep]}만 보는 중이에요` + (S.sep === 's' ? (S.spot ? ' · PANTONE 2736 C로 찍히는 부분' : ' · PANTONE 2736 C 자리예요. 지금은 CMYK로 출력돼요') : ' · 진할수록 잉크가 많이 들어가요');
-    $('sepSpot').hidden = !(S.sep === 's' && !S.spot);
+    if (S.sep) $('sepMsg').textContent = `${NAMES_SEP[S.sep]}만 보는 중이에요` + (S.sep === 's' ? ' · PANTONE 2736 C로 찍히는 부분' : ' · 진할수록 잉크가 많이 들어가요');
   };
   $('sepView').onchange = e => setSep(e.target.value);
   $('sepBack').onclick = () => setSep('');
-  $('sepSpot').onclick = () => { $('cSpot').checked = true; formToCopy(); save(); setSep('s'); toast('별색(PANTONE 2736 C) 출력을 켰어요'); };
   $('sepView').value = ''; S.sep = null;   // 새로고침해도 항상 컬러로 시작
   $('bProj').onclick = openProjects; $('pjNew').onclick = newProject; $('pjClose').onclick = () => $('pj').classList.remove('on');
   $('hpClose').onclick = () => $('hp').classList.remove('on');
@@ -2287,7 +2284,7 @@ $('bSave').onclick = () => download(fileName('작업파일') + '.json', JSON.str
 $('bOpen').onclick = () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,application/json'; i.onchange = async () => { try { await loadProject(JSON.parse(await i.files[0].text())); toast('작업파일을 열었어요'); } catch (e) { toast('열지 못했어요: ' + e.message); } }; i.click(); };
 function project() { return { v: 2, url: ($('slUrl') || {}).value || '', lkNo: ($('lkNo') || {}).value || '', file: S.file ? { name: S.file.name, b64: b64(S.file.bytes) } : null, copy: S.copy, spot: S.spot, marks: S.marks, live: S.live, op: S.op, glueBlank: S.glueBlank, rev: S.rev || 0, els: S.els, roles: S.a ? S.a.cols.map(c => c.role) : null }; }
 async function loadProject(p) {
-  S.copy = Object.assign(S.copy, p.copy || {}); S.spot = !!p.spot; S.marks = p.marks !== false; S.live = p.live !== false; S.op = p.op !== false; S.glueBlank = !!p.glueBlank; S.rev = p.rev || 0; copyToForm();
+  S.copy = Object.assign(S.copy, p.copy || {}); S.spot = true;   // 아케이바이 블루는 항상 별색(PANTONE 2736 C) S.marks = p.marks !== false; S.live = p.live !== false; S.op = p.op !== false; S.glueBlank = !!p.glueBlank; S.rev = p.rev || 0; copyToForm();
   if ($('slUrl')) { $('slUrl').value = p.url || ''; $('lkNo').value = p.lkNo || ''; }
   S.els = p.els || [];
   if (p.file) { await setDie(p.file.name, unb64(p.file.b64), false); if (p.roles) p.roles.forEach((r, i) => { if (S.a.cols[i]) S.a.cols[i].role = r; }); dieInfo(); }
