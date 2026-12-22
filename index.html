@@ -28,7 +28,6 @@ header .sp{flex:1}
 #brandSel button{background:transparent;color:#fff;border:0;border-radius:8px;padding:6px 12px;min-height:32px;font-weight:700;letter-spacing:.3px}
 #brandSel button.on{background:#fff;color:var(--navy)}
 #brandSel button.soon{opacity:.55}
-@media(max-width:1650px){#brandSub{display:none}}
 #goHome{cursor:pointer}
 #home{position:fixed;inset:0;z-index:50;background:var(--bg);display:none;align-items:center;justify-content:center;padding:24px}
 #home.on{display:flex}
@@ -49,6 +48,7 @@ html.skiphome #home{display:none !important}
 #home .hl{margin-top:22px;font-size:13px}
 @media(max-width:720px){#home .hb{grid-template-columns:1fr}#home .hb button{min-height:110px}}
 #brandSel small{font-weight:500;font-size:10px;opacity:.8}
+
 header button{background:#fff;color:var(--navy);border:0;border-radius:8px;padding:8px 14px;font-weight:700;min-height:38px}
 header button.ghost{background:transparent;color:#fff;border:1px solid #ffffff66}
 header button:disabled{opacity:.45;cursor:default}
@@ -147,6 +147,56 @@ table.roles select{padding:4px 6px;font-size:12px}
 .inl{position:fixed;z-index:9;border:2px solid #f2652a;border-radius:6px;padding:4px 6px;font-family:inherit;background:#fff;box-shadow:0 6px 20px #0003;resize:both;line-height:1.3}
 #bInsp{display:none}
 @media(max-width:1100px){#bInsp{display:inline-block}#main{grid-template-columns:290px minmax(0,1fr)}aside.r{position:absolute;right:0;top:56px;bottom:0;width:280px;z-index:3;display:none}aside.r.on{display:block}}
+
+/* ===== 사이트 디자인 (첫 화면과 같은 결: 둥근 카드 · 부드러운 그림자 · 브랜드 색 강조) ===== */
+:root{--brand:#1f3a93;--r:14px;--sh:0 1px 2px #0f172a0d,0 4px 14px #0f172a0f;--sh2:0 10px 30px #0f172a24}
+#app{background:var(--bg)}
+header{background:var(--panel);color:var(--ink);padding:10px 18px;gap:14px;border-bottom:1px solid var(--line);box-shadow:0 1px 0 #0f172a08;flex-wrap:nowrap;min-height:64px}
+header .ttl{display:flex;flex-direction:column;line-height:1.25;min-width:0}
+header h1{font-size:15px;font-weight:800;color:var(--ink);cursor:pointer}
+#brandSub{font-size:11.5px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#brandNow{background:var(--brand);color:#fff;border:0;border-radius:12px;height:44px;min-width:120px;padding:0 14px 0 16px;display:flex;align-items:center;gap:10px;box-shadow:var(--sh);transition:transform .12s,box-shadow .12s}
+#brandNow:hover{transform:translateY(-1px);box-shadow:0 6px 16px #0f172a26}
+#brandNow svg{height:18px;width:auto;display:block;overflow:visible}
+#brandNow::after{content:"";width:7px;height:7px;border-right:2px solid #fffc;border-bottom:2px solid #fffc;transform:rotate(45deg) translateY(-2px);margin-left:2px}
+.hgrp{display:flex;gap:4px;background:var(--field);border:1px solid var(--line);border-radius:12px;padding:4px}
+header .hgrp button,header .hgrp button.ghost{background:transparent;color:var(--ink);border:0;border-radius:9px;padding:7px 12px;min-height:34px;font-weight:600;font-size:13px}
+header .hgrp button:hover:not(:disabled){background:var(--panel);box-shadow:var(--sh)}
+header .hgrp button.pri{background:var(--brand);color:#fff;font-weight:700;padding:7px 16px}
+header .hgrp button.pri:hover:not(:disabled){filter:brightness(1.08);background:var(--brand)}
+header button:disabled{opacity:.4}
+@media(max-width:1250px){#brandSub{display:none}header .hgrp button,header .hgrp button.ghost{padding:7px 9px}}
+#main{grid-template-columns:340px minmax(0,1fr) 300px;gap:0}
+aside{background:var(--bg);border:0 !important;padding:14px 12px 40px}
+aside.r{background:var(--panel);margin:12px 12px 12px 0;border-radius:18px;box-shadow:var(--sh);padding:16px 16px 40px}
+.step{background:var(--panel);border:0;border-radius:var(--r);box-shadow:var(--sh);padding:14px 16px 16px;margin-bottom:12px}
+.step h2{font-size:14.5px;margin:2px 0 12px;font-weight:800}
+.step h2 b{width:24px;height:24px;border-radius:8px;background:var(--brand);font-size:12px}
+input[type=text],input[type=number],select,textarea{border-radius:10px;border-color:var(--line);background:var(--field);transition:border-color .12s,box-shadow .12s}
+input[type=text]:focus,input[type=number]:focus,select:focus,textarea:focus{outline:0;border-color:var(--brand);box-shadow:0 0 0 3px color-mix(in srgb,var(--brand) 18%,transparent);background:var(--panel)}
+.btn{border-radius:10px;background:var(--brand);box-shadow:var(--sh)}
+.btn.alt{box-shadow:none}
+.drop{border-radius:var(--r);border-color:color-mix(in srgb,var(--brand) 30%,var(--line));background:color-mix(in srgb,var(--brand) 4%,var(--panel));transition:background .12s,border-color .12s}
+.drop:hover,.drop.on{border-color:var(--brand);background:color-mix(in srgb,var(--brand) 8%,var(--panel));color:var(--ink)}
+.filebtn{border-radius:10px;background:var(--panel);transition:border-color .12s,background .12s}
+.filebtn:hover{border-color:var(--brand);background:color-mix(in srgb,var(--brand) 5%,var(--panel))}
+.ok{background:color-mix(in srgb,var(--brand) 9%,transparent);border-radius:10px;padding:9px 11px}
+.warn{border-radius:10px}
+.chk input{accent-color:var(--brand);width:16px;height:16px}
+#stage{background-color:light-dark(#eceef3,#0f1117);background-image:radial-gradient(light-dark(#d5d9e3,#232838) 1px,transparent 1px);background-size:18px 18px;margin:12px 0;border-radius:18px;box-shadow:inset 0 0 0 1px var(--line)}
+#tools{left:14px;right:14px;top:14px;gap:8px}
+#tools>*{box-shadow:var(--sh)}
+#tools button,#zoomui button,#sepView{background:var(--panel);border:1px solid var(--line) !important;border-radius:10px !important;min-height:38px;font-weight:600}
+#tools button:hover,#zoomui button:hover{border-color:var(--brand) !important;color:var(--brand)}
+#zoomui{right:14px;bottom:14px;gap:4px;background:var(--panel);border-radius:12px;padding:4px;box-shadow:var(--sh)}
+#zoomui button{border:0 !important;box-shadow:none;min-height:34px}
+#zoomui span{border:0;background:var(--field);border-radius:8px}
+#empty strong{font-size:24px;font-weight:800}
+#toast{border-radius:999px;padding:10px 18px;box-shadow:var(--sh2)}
+#pf,.mbox{border-radius:18px;box-shadow:var(--sh2)}
+.pj{border-radius:14px;border-color:var(--line);transition:box-shadow .12s}.pj:hover{box-shadow:var(--sh)}
+.pj.cur{border-color:var(--brand);box-shadow:0 0 0 2px color-mix(in srgb,var(--brand) 25%,transparent)}
+.addm{border-radius:12px;box-shadow:var(--sh2)}
 </style>
 <div id="home" class="on" role="dialog" aria-label="브랜드 고르기">
   <div class="hw">
@@ -159,16 +209,11 @@ table.roles select{padding:4px 6px;font-size:12px}
 </div>
 <div id="app">
 <header>
-  <h1 id="goHome" title="처음 화면으로">단상자 인쇄파일 자동 작업기</h1>
-  <button id="brandNow" class="ghost" title="처음 화면에서 브랜드 바꾸기">AKEIBY ▾</button>
-  <span id="brandSub" style="opacity:.75;font-size:12px">AKEIBY_아케이라인_단상자_시안1 기준 · PANTONE 2736 C</span>
+  <button id="brandNow" title="처음 화면에서 브랜드 바꾸기" aria-label="브랜드 바꾸기">AKEIBY</button>
+  <div class="ttl"><h1 id="goHome" title="처음 화면으로">단상자 인쇄파일 자동 작업기</h1><span id="brandSub">AKEIBY_아케이라인_단상자_시안1 기준 · PANTONE 2736 C</span></div>
   <span class="sp"></span>
-  <button class="ghost" id="bProj">작업 목록</button>
-  <button class="ghost" id="bOpen">작업파일 열기</button>
-  <button class="ghost" id="bSave" disabled>작업파일 저장</button>
-  <button id="bPng" disabled>미리보기 PNG</button>
-  <button id="bAi" disabled title="일러스트레이터에서 바로 여는 .ai (PDF 호환)">일러스트 .ai</button>
-  <button id="bPdf" disabled>인쇄용 PDF</button>
+  <div class="hgrp"><button class="ghost" id="bProj">작업 목록</button><button class="ghost" id="bOpen">열기</button><button class="ghost" id="bSave" disabled>저장</button></div>
+  <div class="hgrp out"><button id="bPng" disabled>미리보기 PNG</button><button id="bAi" disabled title="일러스트레이터에서 바로 여는 .ai (PDF 호환)">일러스트 .ai</button><button id="bPdf" class="pri" disabled>인쇄용 PDF</button></div>
 </header>
 <div id="main">
 <aside>
@@ -237,7 +282,7 @@ table.roles select{padding:4px 6px;font-size:12px}
 </aside>
 <div id="stage">
   <svg id="cv" xmlns="http://www.w3.org/2000/svg"></svg>
-  <div id="empty"><div><strong>칼선 PDF부터 올려주세요</strong>칼선을 읽으면 면 구성을 찾아 아케이라인 디자인을 바로 앉혀요.</div></div>
+  <div id="empty"><div><strong>칼선 PDF부터 올려주세요</strong>칼선을 읽으면 면 구성을 찾아 <span id="emptyBrand">아케이바이</span> 디자인을 바로 앉혀요.</div></div>
   <div id="tools" hidden>
     <span class="addw"><button id="bAdd" aria-haspopup="true">＋ 추가</button><span class="addm" id="addMenu"><button data-add="text">텍스트</button><button data-add="logo">로고</button><button data-add="icon">아이콘</button><button data-add="rect">사각형</button><button data-add="box">표시 영역</button></span></span>
     <select id="sepView" title="분판 미리보기" aria-label="분판 미리보기" autocomplete="off"><option value="">컬러</option><option value="c">C 판</option><option value="m">M 판</option><option value="y">Y 판</option><option value="k">K 판</option><option value="s">별색 판</option></select><button id="bPF">검수</button><button id="b3d">3D 보기</button><button id="bCut" title="칼선 숨기기/보이기">칼선 숨기기</button><button id="bShowAll" title="숨긴 요소 모두 보이기">숨긴 요소</button><button id="bUndo" title="실행 취소 (⌘Z)">↶</button><button id="bRedo" title="다시 실행 (⇧⌘Z)">↷</button><button id="bHelp" title="단축키 (?)" onclick="document.getElementById('hp').classList.toggle('on')">?</button><button id="bInsp" class="insp">속성</button>
@@ -1474,9 +1519,10 @@ const BRAND_INFO = {
 function useBrand(id) {
   if (!BRANDS[id]) id = 'akeiby';
   S.brand = id; BRAND = BRANDS[id];
-  if ($('brandNow')) $('brandNow').textContent = (BRANDS[id].nameEn || id) + ' ▾';
-  const theme = BRAND.colors[BRAND.primary] || {}; document.documentElement.style.setProperty('--navy', theme.hex || '#1F3A93');
+  if ($('brandNow')) { const hb = document.querySelector(`#home button[data-b="${id}"] b`); $('brandNow').innerHTML = hb && hb.querySelector('svg') ? hb.innerHTML : esc(BRANDS[id].nameEn || id); }
+  const theme = BRAND.colors[BRAND.primary] || {}; document.documentElement.style.setProperty('--navy', theme.hex || '#1F3A93'); document.documentElement.style.setProperty('--brand', theme.hex || '#1F3A93');
   if ($('brandSub')) $('brandSub').textContent = BRAND_INFO[id] || '';
+  if ($('emptyBrand')) $('emptyBrand').textContent = BRANDS[id].nameKo || '';
   if ($('spotNote')) $('spotNote').innerHTML = id === 'akeiby' ? '<b>팬톤 표기</b> · 블루 = PANTONE 2736 C (C100 M85 Y0 K10)<br>칼선 밖에 팬톤 칩과 ‘2736C’ 표기가 항상 들어가요.'
     : '<b>팬톤 표기</b> · ' + spotKeys().map(k => (k === 'green' ? '초록' : k === 'orange' ? '주황' : k) + ' = ' + BRAND.colors[k].spot).join(', ') + ' · 검정 = K100<br>칼선 밖에 팬톤 칩과 별색 표기가 항상 들어가요.';
   buildSepOpts();
@@ -1533,8 +1579,7 @@ document.querySelectorAll('#home button[data-b]').forEach(b => b.onclick = async
     pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
     if (!BRAND) BRAND = await (await fetch('brand.json')).json();
     let SF = window.SIMPLEEF_DATA; if (!SF) try { SF = await (await fetch('simpleef.json')).json(); } catch (e) { }
-    setupBrands(BRAND, SF); useBrand('akeiby');
-    homeLogos();
+    setupBrands(BRAND, SF); homeLogos(); useBrand('akeiby');
     const F = {};
     if (window.FONT_DATA) for (const [k, v] of Object.entries(window.FONT_DATA)) F[k] = opentype.parse(unb64(v).buffer);
     else await Promise.all([['pt-r', 'pt-reg.otf'], ['pt-m', 'pt-med.otf'], ['pt-b', 'pt-bol.otf'], ['pt-k', 'pt-bla.otf'], ['pt-s', 'pt-sem.otf']].map(async ([k, f]) => { F[k] = opentype.parse(await (await fetch(f)).arrayBuffer()); }));
