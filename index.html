@@ -77,6 +77,9 @@ table.roles select{padding:4px 6px;font-size:12px}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw}
 #toast.on{opacity:1}
 #sepView{width:auto !important;flex:none;border:1px solid #d9dce5;border-radius:8px;padding:6px 8px;font:inherit;font-size:13px;background:#fff;min-height:36px}
+#sepBar{position:fixed;left:50%;transform:translateX(-50%);bottom:24px;z-index:6;background:#141a33;color:#fff;border-radius:999px;padding:8px 8px 8px 16px;display:flex;gap:10px;align-items:center;font-size:13px;box-shadow:0 8px 24px #0003}
+#sepBar[hidden]{display:none}
+#sepBar button{border:0;border-radius:999px;padding:6px 12px;background:#fff;color:#141a33;font:inherit;font-weight:700;cursor:pointer}
 #pf{position:fixed;right:18px;top:120px;width:340px;max-height:70vh;overflow:auto;background:var(--panel);border-radius:12px;box-shadow:0 10px 30px #0003;padding:12px;display:none;z-index:7}
 #pf.on{display:block}
 .pfh{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
@@ -202,7 +205,7 @@ table.roles select{padding:4px 6px;font-size:12px}
   <div id="empty"><div><strong>칼선 PDF부터 올려주세요</strong>칼선을 읽으면 면 구성을 찾아 아케이라인 디자인을 바로 앉혀요.</div></div>
   <div id="tools" hidden>
     <span class="addw"><button id="bAdd" aria-haspopup="true">＋ 추가</button><span class="addm" id="addMenu"><button data-add="text">텍스트</button><button data-add="logo">로고</button><button data-add="icon">아이콘</button><button data-add="rect">사각형</button><button data-add="box">표시 영역</button></span></span>
-    <select id="sepView" title="분판 미리보기" aria-label="분판 미리보기"><option value="">컬러</option><option value="c">C 판</option><option value="m">M 판</option><option value="y">Y 판</option><option value="k">K 판</option><option value="s">별색 판</option></select><button id="bPF">검수</button><button id="b3d">3D 보기</button><button id="bCut" title="칼선 숨기기/보이기">칼선 숨기기</button><button id="bShowAll" title="숨긴 요소 모두 보이기">숨긴 요소</button><button id="bUndo" title="실행 취소 (⌘Z)">↶</button><button id="bRedo" title="다시 실행 (⇧⌘Z)">↷</button><button id="bHelp" title="단축키 (?)" onclick="document.getElementById('hp').classList.toggle('on')">?</button><button id="bInsp" class="insp">속성</button>
+    <select id="sepView" title="분판 미리보기" aria-label="분판 미리보기" autocomplete="off"><option value="">컬러</option><option value="c">C 판</option><option value="m">M 판</option><option value="y">Y 판</option><option value="k">K 판</option><option value="s">별색 판</option></select><button id="bPF">검수</button><button id="b3d">3D 보기</button><button id="bCut" title="칼선 숨기기/보이기">칼선 숨기기</button><button id="bShowAll" title="숨긴 요소 모두 보이기">숨긴 요소</button><button id="bUndo" title="실행 취소 (⌘Z)">↶</button><button id="bRedo" title="다시 실행 (⇧⌘Z)">↷</button><button id="bHelp" title="단축키 (?)" onclick="document.getElementById('hp').classList.toggle('on')">?</button><button id="bInsp" class="insp">속성</button>
   </div>
   <div id="zoomui" hidden><button id="zOut">−</button><span id="zPct">100%</span><button id="zIn">＋</button><button id="zFit">맞춤</button></div>
 </div>
@@ -215,6 +218,7 @@ table.roles select{padding:4px 6px;font-size:12px}
 <div id="hp" class="modal"><div class="mbox" style="max-width:560px"><div class="v3head"><b>단축키와 사용법</b><button class="btn alt" id="hpClose">닫기</button></div>
 <table class="hpt"><tr><td>끌기 / 방향키</td><td>옮기기 (⇧ 5mm씩) · ⌥ 누르고 끌면 자석 끔</td></tr><tr><td>빈 곳 끌기 · ⇧클릭</td><td>여러 개 고르기</td></tr><tr><td>오른쪽 아래 점</td><td>크기 바꾸기 (여러 개면 같이)</td></tr><tr><td>글자 더블클릭</td><td>그 자리에서 고치기 (⌘Enter 적용, Esc 취소)</td></tr><tr><td>⌘Z / ⇧⌘Z</td><td>되돌리기 / 다시 실행</td></tr><tr><td>⌘C · ⌘V · ⌘D</td><td>복사 · 붙여넣기 · 복제</td></tr><tr><td>⌘G / ⇧⌘G</td><td>그룹 묶기 / 풀기 (⌥클릭으로 그룹 안 하나만)</td></tr><tr><td>⌘B</td><td>굵게</td></tr><tr><td>⌘A · Delete</td><td>모두 선택 · 지우기</td></tr><tr><td>스페이스 + 끌기 · 휠</td><td>화면 이동 · 확대</td></tr><tr><td>툴바 ‘컬러’ 목록</td><td>C·M·Y·K·별색 판별로 잉크 보기</td></tr><tr><td>?</td><td>이 도움말</td></tr></table>
 <p class="note">안전 영역(하늘색 점선)은 상자 크기에 비례해요. 저장하기 전에 ‘검수’로 빠진 것이 없는지 확인하세요.</p></div></div>
+<div id="sepBar" hidden><span id="sepMsg"></span><button id="sepBack">컬러로 돌아가기</button></div>
 <div id="pf"><div class="pfh"><b>인쇄 전 검수</b><button id="pfClose" aria-label="닫기">×</button></div><div id="pfList"></div><p class="note">항목을 누르면 해당 요소가 선택돼요.</p></div>
 <div id="v3d"><div class="v3box"><div class="v3head"><b>3D 미리보기</b><span class="note">끌어서 돌려 보세요</span><button class="btn alt" data-v3="-32,18">기본</button><button class="btn alt" data-v3="0,0">정면</button><button class="btn alt" data-v3="180,0">뒷면</button><button class="btn alt" data-v3="-32,60">위에서</button><button class="btn alt" id="v3Mock">목업 (2개)</button><button class="btn alt" id="v3Bg">배경</button><button class="btn" id="v3Save">PNG 저장</button><button class="btn alt" id="v3Close">닫기</button></div><canvas id="v3c" width="1200" height="900"></canvas></div></div>
 <div id="dlg"><div><p id="dlgMsg"></p><div class="row"><button class="btn alt" id="dlgNo">취소</button><button class="btn" id="dlgYes">진행</button></div></div></div>
@@ -2235,7 +2239,15 @@ function save3D() {
   $('bAdd').onclick = e => { e.stopPropagation(); $('addMenu').classList.toggle('on'); };
   document.addEventListener('click', e => { if (!e.target.closest('.addw')) $('addMenu').classList.remove('on'); });
   $('addMenu').addEventListener('click', e => { if (e.target.dataset.add) setTimeout(() => $('addMenu').classList.remove('on'), 0); });
-  $('sepView').onchange = e => { S.sep = e.target.value || null; render(); };
+  const NAMES_SEP = { c: 'C판', m: 'M판', y: 'Y판', k: 'K판', s: '별색판' };
+  const setSep = v => {
+    S.sep = v || null; $('sepView').value = v || ''; render();
+    $('sepBar').hidden = !S.sep;
+    if (S.sep) $('sepMsg').textContent = `${NAMES_SEP[S.sep]}만 보는 중이에요` + (S.sep === 's' && !S.spot ? ' · 별색 출력이 꺼져 있어 별색판이 비어 있어요' : ' · 진할수록 잉크가 많이 들어가요');
+  };
+  $('sepView').onchange = e => setSep(e.target.value);
+  $('sepBack').onclick = () => setSep('');
+  $('sepView').value = ''; S.sep = null;   // 새로고침해도 항상 컬러로 시작
   $('bProj').onclick = openProjects; $('pjNew').onclick = newProject; $('pjClose').onclick = () => $('pj').classList.remove('on');
   $('hpClose').onclick = () => $('hp').classList.remove('on');
   $('bPF').onclick = () => $('pf').classList.contains('on') ? $('pf').classList.remove('on') : openPF();
