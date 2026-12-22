@@ -895,6 +895,13 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
   // 가로가 높이보다 긴 상자는 기준 시안 비율(가로:높이 = 100:150)로 봤을 때의 폭을 기준으로 크기를 잡음
   const effW = a => (a.W > a.H ? Math.min(a.W, a.H / 1.5) : a.W) || 100;
   const effD = a => (a.W > a.H ? Math.min(a.D, a.H / 3) : a.D) || 50;
+  // 뚜껑 판이 없을 때 앞면 위 날개의 안전 영역
+  function topFlapZone(a) {
+    if (a.lid) return null;
+    const F = a.cols.find(c => c.role === 'front'); if (!F || !(F.above > 15)) return null;
+    const S = safe(a), v = Math.min(S.v, F.above * 0.2);
+    return { x0: F.x0 + S.h, x1: F.x1 - S.h, y0: a.top - F.above + v, y1: a.top - v };
+  }
   function safe(a) { const k = Math.max(0.3, Math.min(2, effW(a) / 100)); return { h: 8 * k, v: 11 * k, k }; }
   function buildTemplate(a, copy, brand, opt) {
     opt = opt || {};
@@ -1020,6 +1027,12 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
       E.push(bar);
       if (copy.recycle !== false) E.push({ id: id(), blk: 'K-foot', type: 'recycle', role: 'recycle', material: copy.material || '종이', sub: copy.materialSub || '', x: K.x1 - m - rw, y: ry, w: rw, fill: 'black' });
       }
+    }
+    // 택배 상자형(뚜껑 판 없이 앞뒤 날개가 가운데서 만남): 앞쪽 윗날개 가운데에 로고 (닫으면 윗면 앞쪽, 앞에서 바로 읽힘)
+    const TF = topFlapZone(a);
+    if (TF) {
+      const zw = TF.x1 - TF.x0, zh = TF.y1 - TF.y0, w = Math.min(zw * 0.5, zh / LR, (F.x1 - F.x0) * .4), h = w * LR;
+      E.push({ id: id(), type: 'logo', blk: 'TF', x: (TF.x0 + TF.x1) / 2 - w / 2, y: (TF.y0 + TF.y1) / 2 - h / 2, w, fill: 'white' });
     }
     if (a.lid) {
       const w = (a.lid.x1 - a.lid.x0) * .4, h = w * LR;
@@ -1173,7 +1186,7 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
     return await doc.save();
   }
 
-  const api = { safe, stripBrand, stack, ean13, pantoneChip, parseD, toD, xform, rectCmds, bboxOf, setFonts, runWidth, runCmds, wrapRuns, parseSlide, normQty, flowBlocks, flowLayout, fitFlow, prims, elBox, buildTemplate, exportPDF, PT };
+  const api = { safe, topFlapZone, stripBrand, stack, ean13, pantoneChip, parseD, toD, xform, rectCmds, bboxOf, setFonts, runWidth, runCmds, wrapRuns, parseSlide, normQty, flowBlocks, flowLayout, fitFlow, prims, elBox, buildTemplate, exportPDF, PT };
   if (typeof module !== 'undefined') module.exports = api; else root.Engine = api;
 })(this);
 
@@ -1546,6 +1559,7 @@ function zones() {
   const { v: SAFE_V, h: SAFE_H } = Engine.safe(a);
   const Z = a.cols.map(c => ({ x0: c.x0 + SAFE_H, y0: a.top + SAFE_V, x1: c.x1 - SAFE_H, y1: a.bot - SAFE_V }));
   for (const z of [a.lid, a.bottom]) if (z) Z.push({ x0: z.x0 + SAFE_H, y0: z.y0 + SAFE_V, x1: z.x1 - SAFE_H, y1: z.y1 - SAFE_V });
+  const tf = Engine.topFlapZone(a); if (tf) Z.push(tf);
   return Z.filter(z => z.x1 - z.x0 > 2 && z.y1 - z.y0 > 2);
 }
 const freeEl = el => el.hidden || el.lock || el.role === 'bg' || el.role === 'chip' || el.layer === 'info';
