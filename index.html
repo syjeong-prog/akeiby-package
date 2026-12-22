@@ -441,6 +441,8 @@ function analyze(g0,hint){
     // front = wide panel whose top flap is a lid (above ~ D + tongue); tuck lid usually on back in reverse tuck. Default: second wide panel = front
     front=wide[1];back=wide[0];
   } else if(wide.length===1){front=wide[0];}
+  // 뚜껑(윗면 판)이 붙어 있는 넓은 면 = 앞면
+  if(front&&back&&back.above>Math.max(front.above+1,Dd*0.8)){const t=front;front=back;back=t;}
   if(front)front.role='front';if(back)back.role='back';
   if(front){const i=cols.indexOf(front);const r=cols[i+1],l=cols[i-1];if(r&&r.kind==='D')r.role='right';if(l&&l.kind==='D')l.role='left';}
   for(const c of narrow){if(!c.role)c.role=cols.some(x=>x.role==='left')&&!cols.some(x=>x.role==='right')?'right':cols.some(x=>x.role==='right')&&!cols.some(x=>x.role==='left')?'left':c.x0<(front?front.x0:0)?'left':'right';}
