@@ -35,13 +35,13 @@ header .sp{flex:1}
 #home h1{font-size:28px;margin:0 0 8px;letter-spacing:-.4px}
 #home p{margin:0 0 28px;opacity:.7}
 #home .hb{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
-#home .hb button{background:var(--c);color:#fff;border:0;border-radius:18px;min-height:200px;padding:24px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;cursor:pointer;transition:transform .12s,box-shadow .12s;box-shadow:0 6px 18px #0002}
+#home .hb button{background:var(--c);color:#fff;border:0;border-radius:18px;min-height:200px;padding:24px 16px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;cursor:pointer;transition:transform .12s,box-shadow .12s;box-shadow:0 6px 18px #0002}
 #home .hb button:hover{transform:translateY(-3px);box-shadow:0 10px 26px #0003}
 #home .hb button:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
 #home .hb b{font-size:30px;letter-spacing:1px}
-#home .hb b{display:flex;align-items:center;justify-content:center;height:64px;width:72%;line-height:1}
-#home .hb b.lg svg{max-height:100%;max-width:100%;display:block;overflow:visible}
-#home .hb span{font-size:13px;opacity:.85}
+#home .hb b{display:flex;align-items:flex-end;justify-content:center;height:46px;width:80%;line-height:1}
+#home .hb b.lg svg{height:100%;width:auto;max-width:100%;display:block;overflow:visible}
+#home .hb span{font-size:13px;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 #home .hb button.soon{cursor:default;opacity:.6}
 #home .hb button.soon:hover{transform:none;box-shadow:0 6px 18px #0002}
 #home .hl{margin-top:22px;font-size:13px}
@@ -1492,11 +1492,13 @@ const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 function homeLogos() {
   const svg = (w, h, paths) => `<svg viewBox="0 0 ${w} ${h}" overflow="visible" role="img" aria-hidden="true">${paths}</svg>`;
   for (const b of document.querySelectorAll('#home button[data-b]')) {
-    const B = BRANDS[b.dataset.b], t = b.querySelector('b'); if (!B || !t) continue;
+    const B = BRANDS[b.dataset.b] || null, t = b.querySelector('b'); if (!t) continue;
     let s = '';
-    if (B.logo && B.logo.d) s = svg(B.logo.w, B.logo.h, `<path d="${B.logo.d}" fill="#fff" fill-rule="evenodd"/>`);
-    else if (B.art && B.art.logo) { const L = B.art.logo; s = svg(L.w, L.base || L.h, L.p.map(p => `<path d="${p.d}" fill="#fff"${p.eo ? ' fill-rule="evenodd"' : ''}/>`).join('')); }
-    if (s) { t.innerHTML = s; t.classList.add('lg'); t.setAttribute('aria-label', B.nameEn); }
+    if (B && B.logo && B.logo.d) s = svg(B.logo.w, B.logo.h, `<path d="${B.logo.d}" fill="#fff" fill-rule="evenodd"/>`);
+    else if (B && B.art && B.art.logo) { const L = B.art.logo; s = svg(L.w, L.base || L.h, L.p.map(p => `<path d="${p.d}" fill="#fff"${p.eo ? ' fill-rule="evenodd"' : ''}/>`).join('')); }
+    // 로고 없는 브랜드: 이름을 같은 방식(글자 아래선 = 칸 아래선)으로 그림
+    if (!s) { const nm = t.textContent.trim(); s = svg(nm.length * 22, 32, `<text x="${nm.length * 11}" y="32" text-anchor="middle" font-size="30.5" font-weight="800" fill="#fff" font-family="Pretendard, system-ui, sans-serif" letter-spacing="1">${esc(nm)}</text>`); }
+    t.innerHTML = s; t.classList.add('lg'); t.setAttribute('aria-label', B ? B.nameEn : t.textContent);
   }
 }
 const showHome = () => { $('home').classList.add('on'); const b = document.querySelector(`#home button[data-b="${S.brand}"]`); if (b) b.focus(); };
