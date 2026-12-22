@@ -1289,18 +1289,19 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
     };
     // FRONT
     if (F) {
-      const x = F.x0 + 18.8 * s, w = 154.76 * s;
-      E.push(art('logo', F.x0 + 18.73 * s, top + 19.83 * s, 155.36 * s, { fill: 'black', blk: 'F-head' }),
+      // 가로로 넓은 면이면 원본처럼 좌우 여백을 같게(가운데) — 원본 193mm 면에서 좌우 18.7mm
+      const mx = Math.max(18.73 * s, (fw - 155.36 * s) / 2), x = F.x0 + mx + 0.07 * s, w = 154.76 * s;
+      E.push(art('logo', F.x0 + mx, top + 19.83 * s, 155.36 * s, { fill: 'black', blk: 'F-head' }),
         { id: id(), type: 'rect', x, y: top + 53.86 * s, w, h: 3.46 * s, fill: 'black', blk: 'F-head' },
         ...titles(x, top + 71.4 * s, w, 'F-head'),
         { id: id(), type: 'rect', x, y: top + 89.82 * s, w, h: 0.71 * s, fill: 'black', blk: 'F-head' },
-        art('stamp', F.x0 + 117.38 * s, top + 63.49 * s, 64.88 * s, { blk: 'F-head' }),
+        art('stamp', F.x0 + mx + 98.65 * s, top + 63.49 * s, 64.88 * s, { blk: 'F-head' }),
         T({ x, base: bot - 18.5 * s, size: pt(20.19), font: 'pt-r', track: -24, fill: 'black', text: copy.tagline || 'A little comfort, woven into every day.', w, bind: 'tagline', blk: 'F-foot' }));
     }
     // BACK
     const { back, cs } = splitCS(copy.back);
     if (K) {
-      const x = K.x0 + 19.09 * s, w = 154.76 * s;
+      const kw = K.x1 - K.x0, x = K.x0 + Math.max(19.09 * s, (kw - 154.76 * s) / 2), w = 154.76 * s;
       E.push({ id: id(), type: 'rect', x, y: top + 20.39 * s, w, h: 3.46 * s, fill: 'black', blk: 'K-head' },
         ...titles(x, top + 37.92 * s, w, 'K-head'),
         { id: id(), type: 'rect', x, y: top + 56.3 * s, w, h: 0.71 * s, fill: 'black', blk: 'K-head' });
