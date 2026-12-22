@@ -808,7 +808,7 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
   function flowBlocks(markup, fonts) {
     const FB = (fonts && fonts.body) || 'pt-r', FH = (fonts && fonts.head) || 'pt-b', FK = (fonts && fonts.key) || 'pt-b';
     const B = [];
-    for (const raw of markup.replace(/([.)다요!?])\s+(?=\d{1,2}\.\s)/g, '$1\n').split('\n')) {
+    for (const raw of markup.split('\n')) {   // 입력한 그대로: 엔터를 친 곳에서만 줄을 나눔
       const l = raw.trim();
       if (!l) { B.push({ kind: 'gap' }); continue; }
       let m;
