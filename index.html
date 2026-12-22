@@ -389,6 +389,23 @@ function analyze(g0,hint){
     H=median(body.map(v=>v.y1-v.y0));
     body=body.filter(v=>Math.abs((v.y1-v.y0)-H)<3||v.y1-v.y0>H);
   }
+  // 접는 선이 점선으로 구분되지 않은 칼선: 가장 긴 선(뚜껑·꽂음 날개 옆선)만 골라 면을 하나만 찾는 일이 생김
+  // → 여러 세로선이 함께 걸치는 높이(본체)를 찾음: 그 구간을 덮는 세로선이 가장 많은 것
+  if(!reds.length){
+    const nx=new Set(body.map(v=>Math.round(v.x))).size;
+    if(nx<4){
+      const longs=VM.filter(v=>v.y1-v.y0>15);let best=null;
+      for(const c of longs){
+        const Lc=c.y1-c.y0,t=c.y0;
+        const cov=new Set(longs.filter(v=>v.y0<=t+1.5&&v.y1>=t+Lc-1.5).map(v=>Math.round(v.x))).size;
+        // 본체 위아래 끝에는 가로선(접는 선)이 여러 면에 걸쳐 있음: 그 길이를 점수에 크게 반영 (풀칠 날개 끝선 같은 건 가로선이 없음)
+        const hl=y=>HM.filter(h=>Math.abs(h.y-y)<1.5).reduce((s,h)=>s+h.x1-h.x0,0);
+        const sc=cov*10+hl(t)+hl(t+Lc);
+        if(!best||sc>best.sc||(sc===best.sc&&Lc>best.L))best={sc,L:Lc,t,cov};
+      }
+      if(best&&best.cov>=4){H=best.L;T0=best.t;body=VM.filter(v=>v.y0<=T0+1.5&&v.y1>=T0+H-1.5);}
+    }
+  }
   const top=T0!=null?T0:median(body.map(v=>v.y0)),bot=top+H;
   let xs=[...new Set(body.map(v=>Math.round(v.x*10)/10))].sort((a,b)=>a-b);
   // collapse near-duplicates (<1.5mm)
@@ -400,7 +417,7 @@ function analyze(g0,hint){
   // classify widths
   const ws=cols.map(c=>c.w).sort((a,b)=>b-a);
   const Wd=ws[0];
-  const Dd=(cols.map(c=>c.w).filter(w=>w<Wd*0.9).sort((a,b)=>b-a)[0]||Wd);
+  let Dd=(cols.map(c=>c.w).filter(w=>w<Wd*0.9).sort((a,b)=>b-a)[0]||Wd);
   const warn=[];if(hint){for(const [k,v] of [['W',Wd],['D',Dd],['H',H]]){if(Math.abs(hint[k]-v)>2)warn.push(`파일명 ${k}=${hint[k]}mm, 칼선 실측 ${v.toFixed(1)}mm`);}}
   for(const c of cols){c.kind=Math.abs(c.w-Wd)<3?'W':Math.abs(c.w-Dd)<3?'D':'other';}
   // flaps above/below: geometry in column x-range beyond body
@@ -418,13 +435,15 @@ function analyze(g0,hint){
     back=cols[pa[0]];front=cols[pa[1]];
     for(const c of cols)c.kind=(c===back||c===front)?'W':'D';
     wide=[back,front];narrow=cols.filter(c=>c.kind==='D');
+    // 옆면 폭이 앞뒤 폭과 비슷한 상자(예: 28×26): 깊이는 옆면 폭으로
+    if(narrow.length&&Dd===Wd)Dd=narrow.reduce((s,c)=>s+c.w,0)/narrow.length;
   } else if(wide.length>=2){
     // front = wide panel whose top flap is a lid (above ~ D + tongue); tuck lid usually on back in reverse tuck. Default: second wide panel = front
     front=wide[1];back=wide[0];
   } else if(wide.length===1){front=wide[0];}
   if(front)front.role='front';if(back)back.role='back';
   if(front){const i=cols.indexOf(front);const r=cols[i+1],l=cols[i-1];if(r&&r.kind==='D')r.role='right';if(l&&l.kind==='D')l.role='left';}
-  for(const c of narrow){if(!c.role)c.role=c.x0<(front?front.x0:0)?'left':'right';}
+  for(const c of narrow){if(!c.role)c.role=cols.some(x=>x.role==='left')&&!cols.some(x=>x.role==='right')?'right':cols.some(x=>x.role==='right')&&!cols.some(x=>x.role==='left')?'left':c.x0<(front?front.x0:0)?'left':'right';}
   for(const c of cols){if(!c.role)c.role='glue';}
   // lid / bottom panels (W x D) attached to the wide panel that has flaps above/below
   const lidOn=wide.slice().sort((a,b)=>b.above-a.above)[0];
@@ -1209,10 +1228,20 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
       } else {
       const bar = { id: id(), blk: 'K-foot', type: 'barcode', role: 'barcode', code: copy.barcode || '', x, y: 0, scale: 0.9 };
       prims(bar, brand); const bw0 = elBox(bar, brand).w; if (bw0 > zw) bar.scale = Math.max(0.8, 0.9 * zw / bw0);
+      // 뒷면이 바코드 최소 폭(80%, 29.8mm)보다 좁은 아주 작은 상자: 바코드를 세로로 세워 넣음
+      const ROT = 113 * 0.33 * 0.8 > zw + 0.5;
+      let bh, zy;
+      if (ROT) {
+        bar.scale = 0.8; bar.rot = 90; bar.hk = Math.min(1, Math.max(0.35, (zw / 0.8 - 3.08) / 22.85));
+        const uw = 113 * 0.33 * 0.8, uh = (3.08 + 22.85 * bar.hk) * 0.8;   // 돌리기 전 가로·세로
+        bh = uw; zy = bot - mv - uw;
+        bar.x = x + uh / 2 - uw / 2; bar.y = zy + uw / 2 - uh / 2; prims(bar, brand);
+      } else {
       // 작은 상자: 바코드가 뒷면 높이의 1/3을 넘으면 막대 높이를 줄임 (가로 폭은 최소 80% 유지)
       const zh = bot - mv - (top + SM.v), full = 25.93 * bar.scale;
       if (full > zh / 3) bar.hk = Math.max(0.35, (zh / 3 / bar.scale - 3.08) / 22.85);
-      const bh = (3.08 + 22.85 * (bar.hk || 1)) * bar.scale, zy = bot - mv - bh; bar.y = zy; prims(bar, brand);
+      bh = (3.08 + 22.85 * (bar.hk || 1)) * bar.scale; zy = bot - mv - bh; bar.y = zy; prims(bar, brand);
+      }
       const bw = elBox(bar, brand).w;
       // 분리배출 마크: 바코드 오른쪽에 자리가 없으면 바코드 위 오른쪽으로
       const fw = copy.food && copy.recycle !== false ? foodW(brand, rw) : 0, side = x + bw + 3 + rw + fw <= K.x1 - m, ry = side ? zy + bh - rw : zy - 3 - rw;
