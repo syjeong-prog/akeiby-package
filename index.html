@@ -185,9 +185,8 @@ table.roles select{padding:4px 6px;font-size:12px}
     <label class="filebtn">바코드 파일 올리기 (EPS·AI·PDF·PNG·JPG)<input type="file" id="fBarImg" accept=".eps,.ai,.pdf,.png,.jpg,.jpeg" hidden></label>
     <label class="chk"><input type="checkbox" id="cRec" checked> 분리배출 표시 넣기</label>
     <label class="chk"><input type="checkbox" id="cFood"> 식품용 마크 넣기</label>
-    <label for="cMat">분리배출 표시 (공식 도안)</label><select id="cMat"></select><input type="hidden" id="cSub">
-    <label class="filebtn">분리배출 공식 도안 올리기 (EPS·AI·PDF·PNG)<input type="file" id="fRecImg" accept=".eps,.ai,.pdf,.png,.jpg,.jpeg" hidden></label>
-    <label class="filebtn">식품용 마크 등 다른 마크 올리기<input type="file" id="fFood" accept=".eps,.ai,.pdf,.png,.jpg,.jpeg" hidden></label>
+    <div class="row"><div><label for="cMat">분리배출 표시 (공식 도안)</label><select id="cMat"></select></div><div><label for="cSub">세부 표기</label><input type="text" id="cSub" placeholder="예: 뚜껑-PP"></div></div>
+    <label class="filebtn" title="마크를 하나 골라 두고 올리면 그 마크를 바꿔요">다른 마크 파일 올리기 (EPS·AI·PDF·PNG)<input type="file" id="fMark" accept=".eps,.ai,.pdf,.png,.jpg,.jpeg" hidden></label>
     <div class="ok" style="margin-top:10px"><b>팬톤 표기</b> · 블루 = PANTONE 2736 C (C100 M85 Y0 K10)<br>칼선 밖에 팬톤 칩과 ‘2736C’ 표기가 항상 들어가요.</div>
     <label class="chk"><input type="checkbox" id="cOp" checked> 검정(K100) 글자·바코드 오버프린트 <span class="note">(판이 어긋나도 흰 틈이 안 생겨요)</span></label>
     <label class="chk"><input type="checkbox" id="cGlue"> 풀칠 자리 비우기 <span class="note">(접착 면 무인쇄)</span></label>
@@ -826,7 +825,11 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
       }
     } else if (el.type === 'recycle') {
       { const M = recOfficial(el, brand);
-        if (M) { const b = recBox(el, brand), k = b.w / M.w; for (const part of M.cmds) { let c = xform(part.cmds, (x, y) => [b.x + x * k, b.y + y * k]); if (rot) c = xform(c, rotAbout(b.x + b.w / 2, b.y + b.h / 2, rot)); add(c, el.fill || 'black', part.eo); } }
+        if (M) {
+          const b = recBox(el, brand), g = recFit(el, M), all = [];
+          for (const part of M.cmds) { let c = xform(part.cmds, (x, y) => [g.x + x * g.k, g.y + y * g.k]); if (rot) c = xform(c, rotAbout(b.x + b.w / 2, b.y + b.h / 2, rot)); add(c, el.fill || 'black', part.eo); }
+          if (el.sub) { const t = runCmds('pt-b', el.sub, b.x + b.w / 2 - g.sw / 2, b.y + b.h - g.ts * 0.18, g.ts, 0).cmds; add(rot ? xform(t, rotAbout(b.x + b.w / 2, b.y + b.h / 2, rot)) : t, el.fill || 'black', false); }
+        }
         else add(recycleMark(el), el.fill || 'black', false); }
     } else if (el.type === 'food') {   // 식품용 마크 (공식 도안을 벡터로 옮긴 것)
       const F = brand.food, k = el.w / F.w;
@@ -882,11 +885,17 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
     return (_cache['rec' + k] = { w: M.w, h: M.h, cmds: M.p.map(p => ({ cmds: parseD(p.d), eo: p.eo })) });
   }
   // 공식 도안 자리: 폭 w, 높이 1.2w 칸 안에 비율 유지, 아래쪽 맞춤
+  // 세부 표기(el.sub)가 있으면 도안 아래 한 줄로 (예: 뚜껑-PP)
+  function recFit(el, M) {
+    const ts = el.sub ? el.w * 0.15 : 0, sw = el.sub ? runWidth('pt-b', el.sub, ts, 0) : 0, lh = el.sub ? ts * 1.25 : 0;
+    const k = Math.min(el.w / M.w, (el.w * 1.2 - lh) / M.h), w = M.w * k, h = M.h * k;
+    return { k, w, h, x: el.x + (el.w - w) / 2, y: el.y + el.w - lh - h, ts, sw, lh };
+  }
   function recBox(el, brand) {
     const M = brand && recOfficial(el, brand);
     if (!M) return { x: el.x, y: el.y - el.w * 0.2, w: el.w, h: el.w * 1.2 };
-    const k = Math.min(el.w / M.w, el.w * 1.2 / M.h), w = M.w * k, h = M.h * k;
-    return { x: el.x + (el.w - w) / 2, y: el.y + el.w - h, w, h };
+    const g = recFit(el, M), w = Math.max(g.w, g.sw);
+    return { x: el.x + (el.w - w) / 2, y: g.y, w, h: g.h + g.lh };
   }
   function recycleMark(el) {
     const w = el.w, cx = el.x + w / 2, cy = el.y + w / 2, R = w * 0.47, t = w * 0.085, cmds = [];
@@ -1332,8 +1341,10 @@ function applyFood() {
   if (rec) { const rb = Engine.elBox(rec, BRAND); t.h = rb.h; t.w = t.h * BRAND.food.w / BRAND.food.h; t.x = rb.x - rb.w * 0.18 - t.w; t.y = rb.y; }
   S.els.push(t);
 }
+// 세부 표기도 바로 반영
+$('cSub').addEventListener('input', () => { formToCopy(); for (const e of S.els) if (e.type === 'recycle') e.sub = S.copy.materialSub; render(); save(); });
 // 분리배출 종류를 고르면 캔버스의 표시도 바로 바뀜
-$('cMat').addEventListener('change', () => { formToCopy(); snap(); for (const e of S.els) if (e.type === 'recycle') { e.material = S.copy.material; e.sub = ''; } const f = S.els.find(e => e.role === 'food'); if (f) { S.els = S.els.filter(e => e !== f); applyFood(); } render(); inspector(); save(); });
+$('cMat').addEventListener('change', () => { formToCopy(); snap(); for (const e of S.els) if (e.type === 'recycle') e.material = S.copy.material; const f = S.els.find(e => e.role === 'food'); if (f) { S.els = S.els.filter(e => e !== f); applyFood(); } render(); inspector(); save(); });
 function barState() {
   const v = ($('cBar').value || '').replace(/\D/g, ''), g = v ? Engine.ean13(v) : null;
   $('barMsg').textContent = !v ? 'EAN-13 바코드 13자리(또는 앞 12자리)를 넣으면 벡터 바코드로 그려요.' : g ? `확인됨: ${g.digits}` + (v.length === 12 ? ' (마지막 체크 숫자 자동 계산)' : '') : '바코드 번호가 맞지 않아요. 13자리와 체크 숫자를 확인해 주세요.';
@@ -1519,12 +1530,13 @@ async function fileToImageEl(f) {
   }
   throw new Error('PDF, AI, EPS, PNG, JPG 파일만 쓸 수 있어요');
 }
-function placeArt(role, data, label) {
-  if (data.fmt === 'eps') return placeEps(role, data, label);
+function placeArt(role, data, label, at) {
+  if (data.fmt === 'eps') return placeEps(role, data, label, at);
   // replaces the element with this role (barcode / recycle / food) by the uploaded artwork, keeping its spot
   const old = S.els.find(e => e.role === role);
   let box;
   if (old) box = Engine.elBox(old, BRAND);
+  else if (at) box = at;
   else { const k = S.a && S.a.cols.find(c => c.role === 'back'); if (!k) return toast('먼저 칼선을 올려 주세요'); box = { x: k.x0 + 10, y: S.a.bot - 40, w: 25, h: 25 }; }
   const ar = data.ar || (data.hmm / data.wmm) || 1;
   // 원래 자리 크기 안에 비율 유지 (실제 크기를 아는 파일은 그보다 키우지 않음)
@@ -1534,7 +1546,7 @@ function placeArt(role, data, label) {
   const el = { id: role + Date.now(), type: 'image', role, fmt: data.fmt, b64: data.b64, preview: data.preview, x: box.x, y: box.y + box.h - h, w, h, ar, label, blk: old && old.blk };
   S.els.push(el); setSel([el.id]); render(); inspector(); save();
 }
-function placeEps(role, d, label) {
+function placeEps(role, d, label, at) {
   const old = S.els.find(e => e.role === role);
   // barcode EPS whose number we can read and whose digits are font text: redraw it as a standard EAN-13 (bars + digits)
   if (role === 'barcode' && d.code && !d.hasGlyphs) {
@@ -1547,7 +1559,7 @@ function placeEps(role, d, label) {
   if (!d.vec.paths.length) return toast(d.code ? `EPS 그림은 못 읽었지만 번호 ${d.code}는 찾았어요. 바코드 번호 칸에 넣었어요.` : 'EPS를 읽지 못했어요. PDF나 AI로 저장해서 올려 주세요.', 6000), d.code && ($('cBar').value = d.code, formToCopy(), syncCopy());
   snap();
   let box;
-  if (old) box = Engine.elBox(old, BRAND); else { const k = S.a.cols.find(c => c.role === 'back'); box = { x: k.x0 + 10, y: S.a.bot - 40, w: 30, h: 25 }; }
+  if (old) box = Engine.elBox(old, BRAND); else if (at) box = at; else { const k = S.a.cols.find(c => c.role === 'back'); box = { x: k.x0 + 10, y: S.a.bot - 40, w: 30, h: 25 }; }
   // 원래 자리(바코드·마크 칸) 크기에 맞춰 비율 유지해서 넣음
   const ar = d.vec.h / d.vec.w, w = Math.min(d.vec.w, box.w, box.h / ar), h = w * ar;
   S.els = S.els.filter(e => e !== old);
@@ -1555,7 +1567,30 @@ function placeEps(role, d, label) {
   S.els.push(el); setSel([el.id]); render(); inspector(); save();
   toast(label + ' EPS를 벡터로 넣었어요' + (d.code && !d.hasGlyphs ? '' : ''), 4000);
 }
-for (const [inp, role, label] of [['fBarImg', 'barcode', '바코드'], ['fRecImg', 'recycle', '분리배출'], ['fFood', 'food', '식품용 마크']]) {
+// 마크 파일 올리기 (하나로 통합): 분리배출·식품용·올린 마크를 골라 둔 상태면 그 자리를 바꾸고, 아니면 분리배출 표시 줄 왼쪽에 새로 추가
+$('fMark').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  if (!S.a) return toast('먼저 칼선을 올려 주세요');
+  try {
+    const d = await fileToImageEl(f);
+    const one = S.sel && S.sel.length === 1 ? S.els.find(x => x.id === S.sel[0]) : null;
+    if (one && one.role && (one.role === 'recycle' || one.role === 'food' || one.role.startsWith('mark'))) { placeArt(one.role, d, f.name.replace(/\.[^.]+$/, ''), null); if (d.fmt !== 'eps') toast('고른 마크를 올린 파일로 바꿨어요'); return; }
+    const row = S.els.filter(x => !x.hidden && x.role && (x.role === 'recycle' || x.role === 'food' || x.role.startsWith('mark'))).map(x => Engine.elBox(x, BRAND));
+    let at;
+    let moved = false;
+    if (row.length) {
+      const l = row.reduce((p, q) => q.x < p.x ? q : p), r = row.reduce((p, q) => q.x + q.w > p.x + p.w ? q : p), h = Math.max(...row.map(b => b.h)), bot = Math.max(...row.map(b => b.y + b.h)), top = Math.min(...row.map(b => b.y));
+      at = { x: l.x - h * 0.15 - h, y: bot - h, w: h, h };
+      // 왼쪽 자리가 바코드 등과 겹치거나 면 안전선을 넘으면 마크 줄 위로
+      const K = S.a.cols.find(c => c.x0 <= l.x && l.x <= c.x1), minX = K ? K.x0 + Engine.safe(S.a).h : -1e9;
+      const hit = S.els.some(x => !x.hidden && x.type !== 'flow' && x.role !== 'chip' && x.role !== 'bg' && !(x.role && (x.role === 'recycle' || x.role === 'food' || x.role.startsWith('mark'))) && (() => { const b = Engine.elBox(x, BRAND); return b.x < at.x + at.w && at.x < b.x + b.w && b.y < at.y + at.h && at.y < b.y + b.h; })());
+      if (hit || at.x < minX) { at = { x: r.x + r.w - h, y: top - h * 0.15 - h, w: h, h }; moved = true; }
+    }
+    placeArt('mark' + Date.now(), d, f.name.replace(/\.[^.]+$/, ''), at);
+    if (d.fmt !== 'eps') toast(moved ? '옆자리가 좁아서 마크 줄 위에 넣었어요. 문안과 겹치면 옮겨 주세요' : '마크 파일을 넣었어요. 캔버스에서 옮기거나 크기를 바꿀 수 있어요', 5000);
+  } catch (er) { toast(er.message, 5000); }
+};
+for (const [inp, role, label] of [['fBarImg', 'barcode', '바코드']]) {
   $(inp).onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
     try { const d = await fileToImageEl(f); placeArt(role, d, label); if (d.fmt !== 'eps') toast(label + ' 파일을 넣었어요'); } catch (er) { toast(er.message, 5000); }
@@ -1928,7 +1963,7 @@ const matLabel = k => k === '도포첩합' ? '도포·첩합 (재활용 어려�
 const matOpts = cur => MATS.map(m => `<option value="${m}"${cur === m ? ' selected' : ''}>${matLabel(m)}</option>`).join('');
 // 목록은 시작할 때 바로 채움 (저장된 작업을 불러오는 경우에도 비어 있지 않게)
 if (!$('cMat').options.length) $('cMat').innerHTML = matOpts(Engine.recKey(S.copy.material, S.copy.materialSub, BRAND) || '종이');
-function normMat(o, mk = 'material', sk = 'sub') { const k = Engine.recKey(o[mk], o[sk], BRAND); if (k) { o[mk] = k; o[sk] = ''; } }
+function normMat(o, mk = 'material', sk = 'sub') { if (MATS.includes(o[mk])) return; const k = Engine.recKey(o[mk], o[sk], BRAND); if (k) { if (k !== o[mk] && k.includes('-')) o[sk] = ''; o[mk] = k; } }
 function sw(key, cur) { return `<div class="sw" data-k="${key}">${Object.entries(BRAND.colors).map(([n, c]) => `<button title="${n}" data-v="${n}" class="${cur === n ? 'on' : ''}" style="background:${c.hex}"></button>`).join('')}</div>`; }
 function num(k, v, lab, step) { return `<label>${lab}</label><input type="number" data-k="${k}" step="${step || 0.1}" value="${(+v || 0).toFixed(2)}">`; }
 const ALIGN = [['l', '왼쪽', 'M3 2v12M6 5h8M6 11h5'], ['ch', '가로 가운데', 'M8 2v12M4 5h8M5 11h6'], ['r', '오른쪽', 'M13 2v12M2 5h8M5 11h5'], ['t', '위', 'M2 3h12M5 6v8M11 6v5'], ['cv', '세로 가운데', 'M2 8h12M5 4v8M11 5v6'], ['b', '아래', 'M2 13h12M5 2v8M11 5v5']];
@@ -1996,7 +2031,7 @@ function inspector() {
   if (el.type === 'logo') h += num('w', el.w, '로고 너비 mm');
   if (el.type === 'icon') h += `<label>아이콘</label><div class="icgrid">${Object.keys(BRAND.icons).map(n => `<button data-icon="${n}" class="${el.name === n ? 'on' : ''}" title="${n}">${iconSvg(n)}</button>`).join('')}</div>` + num('s', el.s, '크기 배율') + `<label>네이비 부분 색</label>${sw('map.navy', (el.map || {}).navy || 'navy')}<label>오렌지 부분 색</label>${sw('map.orange', (el.map || {}).orange || 'orange')}`;
   if (el.type === 'barcode') h += `<label>바코드 번호 (EAN-13)</label><input type="text" data-k="code" value="${esc(el.code || '')}" inputmode="numeric">` + num('scale', el.scale || 1, '배율 (0.8~2.0, 1.0 = 37.3×25.9mm)', 0.05) + '<p class="note">인쇄소·유통사 기준 배율을 확인해 주세요. 바코드 파일이 따로 있으면 왼쪽 ‘바코드 파일 올리기’로 바꿀 수 있어요.</p>';
-  if (el.type === 'recycle') h += `<label>재질</label><select data-k="material">${matOpts(Engine.recKey(el.material, el.sub, BRAND))}</select>` + num('w', el.w, '크기 mm') + `<label>색</label>${sw('fill', el.fill || 'black')}<p class="note">환경부 공식 분리배출 표시 도안이에요. 기본 검정 K100%로 찍혀요.</p>`;
+  if (el.type === 'recycle') h += `<label>재질</label><select data-k="material">${matOpts(Engine.recKey(el.material, '', BRAND) || el.material)}</select><label>세부 표기 (도안 아래 한 줄, 예: 뚜껑-PP)</label><input type="text" data-k="sub" value="${esc(el.sub || '')}">` + num('w', el.w, '크기 mm') + `<label>색</label>${sw('fill', el.fill || 'black')}<p class="note">환경부 공식 분리배출 표시 도안이에요. 기본 검정 K100%로 찍혀요.</p>`;
   if (el.type === 'vec') h += num('w', el.w, '너비 mm') + `<p class="note">${esc(el.label || '')} EPS · 벡터로 들어가요.</p>`;
   if (el.type === 'image') h += num('w', el.w, '너비 mm') + `<p class="note">${esc(el.label || '')} 파일 · 비율은 유지돼요. PDF·AI 파일은 인쇄용 PDF에 벡터 그대로 들어가요.</p>`;
   if (el.type === 'rect' || el.type === 'box') h += num('w', el.w, '너비 mm') + num('h', el.h, '높이 mm');
@@ -2040,7 +2075,7 @@ function inspector() {
     render(); save();
   });
 }
-function setK(el, k, v) { if (el.type === 'recycle' && k === 'material') el.sub = ''; if (k.startsWith('map.')) { el.map = el.map || {}; el.map[k.slice(4)] = v; } else if (v === undefined) delete el[k]; else el[k] = v; }
+function setK(el, k, v) { if (k.startsWith('map.')) { el.map = el.map || {}; el.map[k.slice(4)] = v; } else if (v === undefined) delete el[k]; else el[k] = v; }
 function iconSvg(n) { return `<svg viewBox="-2 -28 30 30">${BRAND.icons[n].map(p => `<path d="${p.d}" fill="${BRAND.colors[p.c].hex}"${p.eo ? ' fill-rule="evenodd"' : ''}/>`).join('')}</svg>`; }
 
 /* ---------- export ---------- */
