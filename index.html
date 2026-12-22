@@ -185,7 +185,7 @@ table.roles select{padding:4px 6px;font-size:12px}
     <label class="filebtn">바코드 파일 올리기 (EPS·AI·PDF·PNG·JPG)<input type="file" id="fBarImg" accept=".eps,.ai,.pdf,.png,.jpg,.jpeg" hidden></label>
     <label class="chk"><input type="checkbox" id="cRec" checked> 분리배출 표시 넣기</label>
     <label class="chk"><input type="checkbox" id="cFood"> 식품용 마크 넣기</label>
-    <div class="row"><div><label for="cMat">분리배출 표시 (공식 도안)</label><select id="cMat"></select></div><div><label for="cSub">세부 표기</label><input type="text" id="cSub" placeholder="예: 뚜껑-PP"></div></div>
+    <div class="row"><div><label for="cMat">분리배출 표시 (공식 도안)</label><select id="cMat"></select></div><div><label for="cSub">세부 표기</label><input type="text" id="cSub" placeholder="예: PP,PE (쉼표=줄바꿈)"></div></div>
     <label class="filebtn" title="마크를 하나 골라 두고 올리면 그 마크를 바꿔요">다른 마크 파일 올리기 (EPS·AI·PDF·PNG)<input type="file" id="fMark" accept=".eps,.ai,.pdf,.png,.jpg,.jpeg" hidden></label>
     <div class="ok" style="margin-top:10px"><b>팬톤 표기</b> · 블루 = PANTONE 2736 C (C100 M85 Y0 K10)<br>칼선 밖에 팬톤 칩과 ‘2736C’ 표기가 항상 들어가요.</div>
     <label class="chk"><input type="checkbox" id="cOp" checked> 검정(K100) 글자·바코드 오버프린트 <span class="note">(판이 어긋나도 흰 틈이 안 생겨요)</span></label>
@@ -828,7 +828,7 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
         if (M) {
           const b = recBox(el, brand), g = recFit(el, M), all = [];
           for (const part of M.cmds) { let c = xform(part.cmds, (x, y) => [g.x + x * g.k, g.y + y * g.k]); if (rot) c = xform(c, rotAbout(b.x + b.w / 2, b.y + b.h / 2, rot)); add(c, el.fill || 'black', part.eo); }
-          if (el.sub) { const t = runCmds('pt-b', el.sub, b.x + b.w / 2 - g.sw / 2, b.y + b.h - g.ts * 0.18, g.ts, 0).cmds; add(rot ? xform(t, rotAbout(b.x + b.w / 2, b.y + b.h / 2, rot)) : t, el.fill || 'black', false); }
+          g.lines.forEach((ln, i) => { const lw = runWidth('pt-b', ln, g.ts, 0), t = runCmds('pt-b', ln, b.x + b.w / 2 - lw / 2, g.y + g.h + g.ts * 1.25 * (i + 1) - g.ts * 0.18, g.ts, 0).cmds; add(rot ? xform(t, rotAbout(b.x + b.w / 2, b.y + b.h / 2, rot)) : t, el.fill || 'black', false); });
         }
         else add(recycleMark(el), el.fill || 'black', false); }
     } else if (el.type === 'food') {   // 식품용 마크 (공식 도안을 벡터로 옮긴 것)
@@ -885,11 +885,12 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
     return (_cache['rec' + k] = { w: M.w, h: M.h, cmds: M.p.map(p => ({ cmds: parseD(p.d), eo: p.eo })) });
   }
   // 공식 도안 자리: 폭 w, 높이 1.2w 칸 안에 비율 유지, 아래쪽 맞춤
-  // 세부 표기(el.sub)가 있으면 도안 아래 한 줄로 (예: 뚜껑-PP)
+  // 세부 표기(el.sub)는 도안 아래에. 쉼표로 나누면 여러 줄 (예: PP,PE → PP / PE)
+  const subLines = s => String(s || '').split(/[,，\n]/).map(t => t.trim()).filter(Boolean);
   function recFit(el, M) {
-    const ts = el.sub ? el.w * 0.15 : 0, sw = el.sub ? runWidth('pt-b', el.sub, ts, 0) : 0, lh = el.sub ? ts * 1.25 : 0;
+    const lines = subLines(el.sub), ts = lines.length ? el.w * 0.15 : 0, sw = Math.max(0, ...lines.map(t => runWidth('pt-b', t, ts, 0))), lh = lines.length * ts * 1.25;
     const k = Math.min(el.w / M.w, (el.w * 1.2 - lh) / M.h), w = M.w * k, h = M.h * k;
-    return { k, w, h, x: el.x + (el.w - w) / 2, y: el.y + el.w - lh - h, ts, sw, lh };
+    return { k, w, h, x: el.x + (el.w - w) / 2, y: el.y + el.w - lh - h, ts, sw, lh, lines };
   }
   function recBox(el, brand) {
     const M = brand && recOfficial(el, brand);
@@ -2031,7 +2032,7 @@ function inspector() {
   if (el.type === 'logo') h += num('w', el.w, '로고 너비 mm');
   if (el.type === 'icon') h += `<label>아이콘</label><div class="icgrid">${Object.keys(BRAND.icons).map(n => `<button data-icon="${n}" class="${el.name === n ? 'on' : ''}" title="${n}">${iconSvg(n)}</button>`).join('')}</div>` + num('s', el.s, '크기 배율') + `<label>네이비 부분 색</label>${sw('map.navy', (el.map || {}).navy || 'navy')}<label>오렌지 부분 색</label>${sw('map.orange', (el.map || {}).orange || 'orange')}`;
   if (el.type === 'barcode') h += `<label>바코드 번호 (EAN-13)</label><input type="text" data-k="code" value="${esc(el.code || '')}" inputmode="numeric">` + num('scale', el.scale || 1, '배율 (0.8~2.0, 1.0 = 37.3×25.9mm)', 0.05) + '<p class="note">인쇄소·유통사 기준 배율을 확인해 주세요. 바코드 파일이 따로 있으면 왼쪽 ‘바코드 파일 올리기’로 바꿀 수 있어요.</p>';
-  if (el.type === 'recycle') h += `<label>재질</label><select data-k="material">${matOpts(Engine.recKey(el.material, '', BRAND) || el.material)}</select><label>세부 표기 (도안 아래 한 줄, 예: 뚜껑-PP)</label><input type="text" data-k="sub" value="${esc(el.sub || '')}">` + num('w', el.w, '크기 mm') + `<label>색</label>${sw('fill', el.fill || 'black')}<p class="note">환경부 공식 분리배출 표시 도안이에요. 기본 검정 K100%로 찍혀요.</p>`;
+  if (el.type === 'recycle') h += `<label>재질</label><select data-k="material">${matOpts(Engine.recKey(el.material, '', BRAND) || el.material)}</select><label>세부 표기 (도안 아래, 쉼표로 줄바꿈 예: PP,PE)</label><input type="text" data-k="sub" value="${esc(el.sub || '')}">` + num('w', el.w, '크기 mm') + `<label>색</label>${sw('fill', el.fill || 'black')}<p class="note">환경부 공식 분리배출 표시 도안이에요. 기본 검정 K100%로 찍혀요.</p>`;
   if (el.type === 'vec') h += num('w', el.w, '너비 mm') + `<p class="note">${esc(el.label || '')} EPS · 벡터로 들어가요.</p>`;
   if (el.type === 'image') h += num('w', el.w, '너비 mm') + `<p class="note">${esc(el.label || '')} 파일 · 비율은 유지돼요. PDF·AI 파일은 인쇄용 PDF에 벡터 그대로 들어가요.</p>`;
   if (el.type === 'rect' || el.type === 'box') h += num('w', el.w, '너비 mm') + num('h', el.h, '높이 mm');
