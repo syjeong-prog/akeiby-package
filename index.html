@@ -39,6 +39,8 @@ header .sp{flex:1}
 #home .hb button:hover{transform:translateY(-3px);box-shadow:0 10px 26px #0003}
 #home .hb button:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
 #home .hb b{font-size:30px;letter-spacing:1px}
+#home .hb b.lg{display:flex;align-items:center;justify-content:center;height:64px;width:72%}
+#home .hb b.lg svg{max-height:100%;max-width:100%;display:block}
 #home .hb span{font-size:13px;opacity:.85}
 #home .hb button.soon{cursor:default;opacity:.6}
 #home .hb button.soon:hover{transform:none;box-shadow:0 6px 18px #0002}
@@ -1486,6 +1488,17 @@ const b64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s +=
 const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 
 /* ---------- 처음 화면: 브랜드 고르기 ---------- */
+// 버튼에 브랜드 로고(흰색). 로고가 없는 브랜드는 이름 글자 그대로
+function homeLogos() {
+  const svg = (w, h, paths) => `<svg viewBox="0 0 ${w} ${h}" role="img" aria-hidden="true">${paths}</svg>`;
+  for (const b of document.querySelectorAll('#home button[data-b]')) {
+    const B = BRANDS[b.dataset.b], t = b.querySelector('b'); if (!B || !t) continue;
+    let s = '';
+    if (B.logo && B.logo.d) s = svg(B.logo.w, B.logo.h, `<path d="${B.logo.d}" fill="#fff" fill-rule="evenodd"/>`);
+    else if (B.art && B.art.logo) { const L = B.art.logo; s = svg(L.w, L.h, L.p.map(p => `<path d="${p.d}" fill="#fff"${p.eo ? ' fill-rule="evenodd"' : ''}/>`).join('')); }
+    if (s) { t.innerHTML = s; t.classList.add('lg'); t.setAttribute('aria-label', B.nameEn); }
+  }
+}
 const showHome = () => { $('home').classList.add('on'); const b = document.querySelector(`#home button[data-b="${S.brand}"]`); if (b) b.focus(); };
 $('goHome').onclick = showHome; $('brandNow').onclick = showHome;
 document.querySelectorAll('#home button[data-b]').forEach(b => b.onclick = async () => {
@@ -1517,6 +1530,7 @@ document.querySelectorAll('#home button[data-b]').forEach(b => b.onclick = async
     if (!BRAND) BRAND = await (await fetch('brand.json')).json();
     let SF = window.SIMPLEEF_DATA; if (!SF) try { SF = await (await fetch('simpleef.json')).json(); } catch (e) { }
     setupBrands(BRAND, SF); useBrand('akeiby');
+    homeLogos();
     const F = {};
     if (window.FONT_DATA) for (const [k, v] of Object.entries(window.FONT_DATA)) F[k] = opentype.parse(unb64(v).buffer);
     else await Promise.all([['pt-r', 'pt-reg.otf'], ['pt-m', 'pt-med.otf'], ['pt-b', 'pt-bol.otf'], ['pt-k', 'pt-bla.otf'], ['pt-s', 'pt-sem.otf']].map(async ([k, f]) => { F[k] = opentype.parse(await (await fetch(f)).arrayBuffer()); }));
