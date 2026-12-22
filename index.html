@@ -1120,6 +1120,7 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
           }
           continue;
         }
+        if (el.clip) ops.push(op('q'), op('re', [N(X(el.clip.x)), N(Y(el.clip.y + el.clip.h)), N(el.clip.w * PT), N(el.clip.h * PT)]), op('W'), op('n'));   // 날개 모양대로 잘라 보이기
         for (const p of prims(el, brand)) {
           if (p.image) {
             const im = p.image; if (!im.bytes) continue;
@@ -1148,6 +1149,7 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
           ops.push(op(p.eo ? 'f*' : 'f'));
           if (opb) ops.push(op('Q'));
         }
+        if (el.clip) ops.push(op('Q'));
       }
       ops.push(op('EMC'));
       page.pushOperators(...ops);
@@ -1562,7 +1564,7 @@ function zones() {
   const tf = Engine.topFlapZone(a); if (tf) Z.push(tf);
   return Z.filter(z => z.x1 - z.x0 > 2 && z.y1 - z.y0 > 2);
 }
-const freeEl = el => el.hidden || el.lock || el.role === 'bg' || el.role === 'chip' || el.layer === 'info';
+const freeEl = el => el.hidden || el.lock || el.role === 'bg' || el.role === 'chip' || el.role === 'toplogo' || el.layer === 'info';
 function zoneFor(b, Z) {
   const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
   let best = null, bd = 1e9;
@@ -1600,9 +1602,12 @@ function clampAll() {
   }
 }
 // 분판 미리보기: 판별로 잉크가 얼마나 들어가는지 (진할수록 많이)
-const PLATES = { c: ['#00a0e9', 0], m: ['#e4007f', 1], y: ['#f5d800', 2], k: ['#1a1a1a', 3], s: ['#1f3a93', -1] };
+const SPOT_HEX = '#1E22AA';   // PANTONE 2736 C 화면색 (별색으로 찍힐 때 실제 잉크에 가까운 색)
+const PLATES = { c: ['#00a0e9', 0], m: ['#e4007f', 1], y: ['#f5d800', 2], k: ['#1a1a1a', 3], s: [SPOT_HEX, -1] };
+// 화면에 보일 색: 남색은 별색 출력이 켜져 있으면 PANTONE 2736 C, 꺼져 있으면 CMYK(C100 M85 K10)
+const viewHex = fill => fill === 'navy' && S.spot ? SPOT_HEX : BRAND.colors[fill].hex;
 function inkHex(fill) {
-  const col = BRAND.colors[fill]; if (!S.sep) return col.hex;
+  const col = BRAND.colors[fill]; if (!S.sep) return viewHex(fill);
   const [hex, idx] = PLATES[S.sep];
   if (fill === 'black' && S.op !== false && S.sep !== 'k') return null;   // 오버프린트: 다른 판을 뚫지 않음
   const spot = fill === 'navy' && S.spot;
@@ -1620,9 +1625,10 @@ function render() {
   clampAll();
   for (const el of S.els) {
     if (el.hidden || (S.glueBlank && el.role === 'bg' && el.panel === 'glue')) continue;
-    h += `<g data-id="${esc(el.id)}"${el.lock ? ' data-lock="1"' : ''}>`;
+    h += `<g data-id="${esc(el.id)}"${el.lock ? ' data-lock="1"' : ''}>` + (el.clip ? `<clipPath id="cp-${esc(el.id)}"><rect x="${el.clip.x}" y="${el.clip.y}" width="${el.clip.w}" height="${el.clip.h}"/></clipPath><g clip-path="url(#cp-${esc(el.id)})">` : '');
     if (el.type === 'image') h += `<image${S.sep ? ' opacity=".25"' : ''} href="${el.preview}" x="${el.x}" y="${el.y}" width="${el.w}" height="${el.h}" preserveAspectRatio="none"/>`;
     else for (const p of primsOf(el)) if (p.fill && p.cmds.length) { const c = inkHex(p.fill); if (c) h += `<path d="${p.d || Engine.toD(p.cmds)}" fill="${c}"${p.eo ? ' fill-rule="evenodd"' : ''}/>`; }
+    if (el.clip) h += '</g>';
     if (el.type === 'flow') h += `<rect x="${el.x}" y="${el.y}" width="${el.w}" height="${el.h}" fill="transparent" stroke="${el._overflow ? '#f2652a' : 'none'}" stroke-width="0.4" stroke-dasharray="2 1"/>`;
     if (!el.lock) { const b = Engine.elBox(el, BRAND); h += `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="transparent"/>`; }
     h += '</g>';
@@ -2115,7 +2121,9 @@ async function rasterArt(k) {
   for (const el of S.els) {
     if (el.hidden || el.role === 'chip') continue;
     if (el.type === 'image') { const im = await new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = el.preview; }); if (im) x.drawImage(im, el.x, el.y, el.w, el.h); continue; }
-    for (const p of primsOf(el)) if (p.fill && p.cmds.length) { x.fillStyle = BRAND.colors[p.fill].hex; x.fill(new Path2D(Engine.toD(p.cmds)), p.eo ? 'evenodd' : 'nonzero'); }
+    if (el.clip) { x.save(); x.beginPath(); x.rect(el.clip.x, el.clip.y, el.clip.w, el.clip.h); x.clip(); }
+    for (const p of primsOf(el)) if (p.fill && p.cmds.length) { x.fillStyle = viewHex(p.fill); x.fill(new Path2D(Engine.toD(p.cmds)), p.eo ? 'evenodd' : 'nonzero'); }
+    if (el.clip) x.restore();
   }
   return { c, ox: b.x0 - m, oy: b.y0 - m, k };
 }
@@ -2139,7 +2147,7 @@ async function open3D() {
     const c = document.createElement('canvas'), pw = Math.round(W * R.k), ph = Math.round(D * R.k); c.width = pw; c.height = ph; const g = c.getContext('2d');
     const fr = top ? crop(F.x0, a.top - h, F.x1, a.top) : crop(F.x0, a.bot, F.x1, a.bot + h);
     const bk = top ? crop(K.x0, a.top - h, K.x1, a.top) : crop(K.x0, a.bot, K.x1, a.bot + h);
-    g.fillStyle = BRAND.colors.navy.hex; g.fillRect(0, 0, pw, ph);
+    g.fillStyle = viewHex('navy'); g.fillRect(0, 0, pw, ph);
     const hh = Math.round(h * R.k);
     if (top) { g.drawImage(fr, 0, ph - hh, pw, hh); g.save(); g.translate(pw, hh); g.rotate(Math.PI); g.drawImage(bk, 0, 0, pw, hh); g.restore(); }
     else { g.drawImage(fr, 0, 0, pw, hh); g.save(); g.translate(pw, ph); g.rotate(Math.PI); g.drawImage(bk, 0, 0, pw, hh); g.restore(); }
@@ -2249,7 +2257,9 @@ $('bPng').onclick = async () => {
   for (const el of S.els) {
     if (el.hidden) continue;
     if (el.type === 'image') { const im = await new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = el.preview; }); if (im) x.drawImage(im, el.x, el.y, el.w, el.h); continue; }
-    for (const p of primsOf(el)) if (p.fill && p.cmds.length) { x.fillStyle = BRAND.colors[p.fill].hex; x.fill(new Path2D(Engine.toD(p.cmds)), p.eo ? 'evenodd' : 'nonzero'); }
+    if (el.clip) { x.save(); x.beginPath(); x.rect(el.clip.x, el.clip.y, el.clip.w, el.clip.h); x.clip(); }
+    for (const p of primsOf(el)) if (p.fill && p.cmds.length) { x.fillStyle = viewHex(p.fill); x.fill(new Path2D(Engine.toD(p.cmds)), p.eo ? 'evenodd' : 'nonzero'); }
+    if (el.clip) x.restore();
   }
   x.lineWidth = 0.3;
   for (const s of (S.a.segs || S.g.segs)) {
