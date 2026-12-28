@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>용기 도면 자동 작업기</title>
-<meta name="claude:search" content="용기 사진을 올리고 용량과 필수사항을 넣으면 제조사에 보낼 금형 견적 도면 4장을 자동으로 만드는 작업 도구입니다. 사진 위의 점을 끌어 비율을 맞추면 용량에 맞는 치수가 계산되고, 조립도와 본체, 캡, 금형 개념도를 바로 본 뒤 일러스트 .ai와 PDF로 받습니다. 병 도면 생성기, 패키지 도면 자동화와 비슷한 도구입니다.">
+<meta name="claude:search" content="용기 사진을 올리고 용량과 필수사항을 넣으면 제조사에 보낼 간단한 금형 도면을 자동으로 만드는 작업 도구입니다. 사진 위의 점을 끌어 비율을 맞추면 용량에 맞는 치수가 계산되고, 사진 위 치수와 본체, 마개, 고리 그림을 바로 본 뒤 일러스트 .ai와 PDF로 받습니다. 병 도면 생성기, 패키지 도면 자동화와 비슷한 도구입니다.">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#f3f4f8,#14161d);--panel:light-dark(#fff,#1c1f28);--ink:light-dark(#141a33,#e9ebf3);--mute:light-dark(#5d6580,#9aa1b8);--line:light-dark(#dfe2ec,#2c3040);--field:light-dark(#f6f7fb,#232735);--brand:light-dark(#1f3a93,#4c6be0);--acc:#f2652a;--sh:0 1px 2px #0f172a0d,0 4px 14px #0f172a0f}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -33,7 +33,7 @@ button:disabled{opacity:.45;cursor:default}
 <div id="app">
 <header>
   <button id="bBack" hidden>← 단상자</button>
-  <div><h1>용기 도면 자동 작업기</h1><small>사진 + 용량 → 제조사용 도면 4장</small></div><span class="sp"></span>
+  <div><h1>용기 도면 자동 작업기</h1><small>사진 + 용량 → 제조사용 도면</small></div><span class="sp"></span>
   <div class="hgrp"><button id="bUndo" disabled>되돌리기</button><button id="bNew">새 작업</button><button id="bOpen">열기</button><button id="bSave">저장</button></div>
   <div class="hgrp"><button id="bPng">PNG</button><button id="bAi">일러스트 .ai</button><button id="bPdf" class="pri">도면 PDF</button></div>
 </header>
@@ -87,14 +87,12 @@ output{float:right;color:var(--ink)}
   <section class="step"><h2><b>4</b>마개와 캡</h2>
     <div class="row"><div><label for="ct">마개 종류</label><select id="ct"><option value="mist">미스트 스프레이</option><option value="lotion">로션 펌프</option><option value="cap">돌림 캡</option><option value="dropper">스포이드</option><option value="trigger">분무기(트리거)</option></select></div><div><label for="neck">넥 규격</label><select id="neck"></select></div></div>
     <label for="desc">마개 사양</label><input id="desc" placeholder="예: 백색, 토출량 0.10~0.15 ml">
-    <label class="chk" for="oc"><input type="checkbox" id="oc">마개를 덮는 캡이 있어요</label><label class="chk" for="tool"><input type="checkbox" id="tool">마개도 금형을 새로 만들어요</label>
+    <label class="chk" for="oc"><input type="checkbox" id="oc">마개를 덮는 캡이 있어요</label>
   </section>
   <section class="step"><h2><b>5</b>재질과 도면 정보</h2>
-    <label for="name">품명</label><input id="name">
-    <div class="row"><div><label for="mat">재질</label><input id="mat" list="mats" placeholder="제조사 제안"><datalist id="mats"><option>PP<option>PET<option>PETG<option>HDPE<option>LDPE</datalist></div><div><label for="color">색</label><input id="color" placeholder="예: 반투명 유백"></div>
-    <div><label for="doc">도번</label><input id="doc"></div><div><label for="qty">예상 수량</label><input id="qty" placeholder="예: 초도 5,000개"></div></div>
-    <details><summary>성형 방식, 두께, 추가 주기</summary><label for="proc">본체 성형 방식</label><select id="proc"><option value="">재질에 맞춰 자동</option><option>압출 블로우</option><option>사출 블로우</option><option>PET 스트레치 블로우</option></select>
-    <div class="row"><div><label for="wall">살두께 (mm)</label><input id="wall" type="number" min=".5" max="4" step=".1"></div><div><label for="fin">면 처리</label><input id="fin"></div></div><label for="notes">추가 주기 (한 줄에 하나씩)</label><textarea id="notes" style="min-height:64px"></textarea></details>
+    <div class="row"><div><label for="brand">브랜드명</label><input id="brand" placeholder="비우면 품명"></div><div><label for="name">품명</label><input id="name"></div>
+    <div><label for="mat">재질</label><input id="mat" list="mats" placeholder="예: HDPE"><datalist id="mats"><option>PP<option>PET<option>PETG<option>HDPE<option>LDPE</datalist></div><div><label for="color">색</label><input id="color" placeholder="예: 반투명 유백"></div>
+    <div><label for="wall">살두께 (mm)</label><input id="wall" type="number" min=".5" max="4" step=".1"></div></div>
   </section>
 </aside>
 <style>
@@ -122,7 +120,7 @@ output{float:right;color:var(--ink)}
 @media(max-width:600px){body{overflow:auto}#app,html,body{height:auto}#main{grid-template-columns:minmax(0,1fr)}aside{overflow:visible;padding-bottom:0}#right{padding:0 12px 20px;grid-template-rows:auto auto 120vw auto}#res{max-height:none}}
 </style>
 <div id="right">
-  <div id="tabs" role="tablist"><button role="tab" data-t="0">사진 맞추기</button><button role="tab" data-t="1">1 조립도</button><button role="tab" data-t="2">2 본체</button><button role="tab" data-t="3">3 캡·마개</button><button role="tab" data-t="4">4 금형</button></div>
+  <div id="tabs" role="tablist"><button role="tab" data-t="0">사진 맞추기</button><button role="tab" data-t="1">1 용기 디자인</button><button role="tab" data-t="2">2 본체</button><button role="tab" data-t="3">3 마개·캡</button><button role="tab" data-t="4" id="t4">4 고리</button></div>
   <div id="bar">
     <div id="tip"><span></span></div>
     <div id="addP"><button id="bAdd">폭 점 추가</button><button id="bDel">폭 점 빼기</button></div>

@@ -109,7 +109,7 @@ class Model {
     if (!(W0 && H0) && (W0 || H0) && Math.abs(this.H / this.W / hr - 1) > .06) this.warn.push({t: `정한 치수를 지키느라 높이/폭 비율이 사진 ${hr.toFixed(2)}에서 ${(this.H / this.W).toFixed(2)}로 바뀌었어요.`});
     let lo = this.b.tb, hi = this.b.ztop; for (let i = 0; i < 16; i++) { const z = (lo + hi) / 2; if (this.b.volume(z) < this.fill) lo = z; else hi = z; } this.zfill = lo;
     const L = sp.limits || {}; if (+L.max_width_mm && this.W > +L.max_width_mm) this.warn.push({bad: 1, t: `최대 폭이 ${this.W}mm라 제한 ${L.max_width_mm}mm를 넘어요.`}); if (+L.max_total_height_mm && this.top > +L.max_total_height_mm) this.warn.push({bad: 1, t: `전체 높이가 ${this.top.toFixed(1)}mm라 제한 ${L.max_total_height_mm}mm를 넘어요.`});
-    this.warn.push(...this._w); this.uc = this.b.undercut(); if (this.uc) this.warn.push({t: `금형에서 뺄 때 볼륨 사이가 ${this.uc.toFixed(1)}mm 걸릴 수 있어요. 도면 4장에 제조사 확인 항목으로 넣었어요.`}); this.doLoop(); this.shapes();
+    this.warn.push(...this._w); this.uc = this.b.undercut(); this.doLoop(); this.shapes();
   }
   make(W, H) {
     const s = this.sp, nk = this.nk, c = s.closure || {}, oc = s.overcap || {}, w = []; this.ct = c.type || 'mist'; const st = (c.stack_ratio && c.stack_ratio.length ? c.stack_ratio : STACK[this.ct]).map(([n, d, h]) => [n, d * W, h * W]);
@@ -126,7 +126,7 @@ class Model {
   doLoop() {
     const L = this.sp.loop || {}, b = this.b, H = this.H; this.lp = !!L.enabled; if (!this.lp) return; this.ri = (+L.hole_mm || 3.2) / 2; this.ro = this.ri + 1.7; this.lth = +L.thickness_mm || 3;
     const r0 = this.oc ? this.cod / 2 + .6 : this.stack[0][1] / 2 + 1.2; this.lx = Math.round((r0 + this.ro) * 10) / 10; this.lz = H + 1.6; let lo = H - 2 * this.ro; while (b.rho(lo, 0) < this.lx - .5 && lo > H * .4) lo--;
-    const pts = [H - .6, H - 2, lo].map(z => [b.rho(z, 0) - .6, z]); let arm = hull([...circle(this.lx, this.lz - .6, this.ro * .8, 32)[0], ...pts]); if (this.oc) arm = diff(arm, box(-500, H - .1, this.cod / 2 + .4, H + 50));
+    const pts = [H - 2.5, lo].map(z => [b.rho(z, 0) - .6, z]); let arm = hull([...circle(this.lx, this.lz - .6, this.ro * .8, 32)[0], ...pts]); if (this.oc) arm = diff(arm, box(-500, H - .1, this.cod / 2 + .4, H + 50));
     this.hole = circle(this.lx, this.lz, this.ri, 64); this.loop = diff(union(circle(this.lx, this.lz, this.ro), arm), this.hole); this.lminx = Math.min(...this.loop.flat().map(p => p[0]));
   }
   shapes() {

@@ -4,11 +4,11 @@ const EMB = /^#in-([0-9a-f]{6})$/i.exec(location.hash); let HOST = null; if (EMB
 const CLA = HOST ? HOST.claude : window.claude;
 const $ = i => document.getElementById(i), KEY = 'bottle-drawing-v1', NS = 'http://www.w3.org/2000/svg', clone = o => JSON.parse(JSON.stringify(o)), clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const NAMES = {mist: ['칼라', '슬리브', '버튼'], lotion: ['칼라', '목', '펌프 헤드'], cap: ['캡'], dropper: ['칼라', '고무 벌브'], trigger: ['칼라', '몸통']};
-const DEF = {name: '50ml 세로 볼륨 미스트 용기 (예시)', doc: 'BT01', fill: 50, head: 14, w: '', h: '', maxH: '', maxC: '', low: true, empty: false, must: '스프레이 높이는 최대한 낮게\n고리는 본체 일체형', sec: 'fluted', count: 10, depth: 5.4, domed: true, dr: 60, cr: 12, rb: 10, rs: 12, loop: true, hole: 3.2, kr: true, ct: 'mist', neck: 'auto', desc: '', oc: true, tool: false, mat: 'PP', color: '반투명 유백', qty: '', proc: '', wall: 1, fin: '외면 유광', notes: '', demo: true,
+const DEF = {brand: '', name: '50ml 세로 볼륨 미스트 용기 (예시)', fill: 50, head: 14, w: '', h: '', maxH: '', maxC: '', low: true, empty: false, must: '스프레이 높이는 최대한 낮게\n고리는 본체 일체형', sec: 'fluted', count: 10, depth: 5.4, domed: true, dr: 60, cr: 12, rb: 10, rs: 12, loop: true, hole: 3.2, kr: true, ct: 'mist', neck: 'auto', desc: '', oc: true, mat: 'PP', color: '반투명 유백', wall: 1, demo: true,
   m: {cx: 450, bottom: 900, top: 460, hw: 195, prof: [[0, 1], [1, .87]], stack: [[176, 108], [129, 33], [117, 102]], cap: [258, 235]}};
 let S = clone(DEF), photo = null, model = null, pages = null, tab = 0, zoom = 1, hist = [], sample = null, dl = null, ctl = null, timer = 0, saveT = 0, fontsOk = false, probs = [];
 const toast = t => { const e = $('toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), 3200); };
-const nameFor = i => (NAMES[S.ct] || NAMES.mist)[i] || '부품 ' + (i + 1), today = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
+const nameFor = i => (NAMES[S.ct] || NAMES.mist)[i] || '부품 ' + (i + 1);
 const linesOf = t => t.split('\n').map(s => s.trim()).filter(Boolean);
 
 /* ---- 필수사항 문장에서 숫자 조건 읽기 ---- */
@@ -30,16 +30,16 @@ function applyMust(set) { const {r, say} = readMust(S.must); if (set) for (const
 function spec(neck) {
   const m = S.m, W = 2 * m.hw * Math.max(...m.prof.map(p => p[1])), nk = neck || (S.neck === 'auto' ? '20/410' : S.neck), secs = {round: {type: 'round'}, fluted: {type: 'fluted', count: +S.count || 10, flute_depth_ratio: S.depth / 100, domed: S.domed}, oval: {type: 'oval', depth_ratio: S.dr / 100}, rounded_rect: {type: 'rounded_rect', depth_ratio: S.dr / 100, corner_ratio: S.cr / 100}};
   let maxC = +S.maxC || 0; if (S.low && !maxC) maxC = Math.round((Geom.neckFinish(nk).H + 11.7) * 2) / 2;
-  return {product_name: S.name || '용기', doc_no: S.doc || 'DWG', date: today(), fill_ml: clamp(+S.fill || 50, 1, 5000), headspace_pct: +S.head, size: {width_mm: +S.w || 0, height_mm: +S.h || 0}, limits: {max_total_height_mm: +S.maxH || 0},
-    body: {height_ratio: (m.bottom - m.top) / W, profile: m.prof, bottom_radius_ratio: S.rb / 100, shoulder_radius_ratio: S.rs / 100, section: secs[S.sec], wall_mm: +S.wall || 1, material: S.mat, color: S.color, finish: S.fin, process: S.proc || (/^PET$/i.test(S.mat) ? 'PET 스트레치 블로우' : '압출 블로우')},
-    neck: {finish: nk}, closure: {type: S.ct, max_height_mm: maxC, stack_ratio: m.stack.map((s, i) => [nameFor(i), s[0] / W, s[1] / W]), desc: S.desc ? (/\d\/\d/.test(S.desc) ? S.desc : nk + ', ' + S.desc) : '', tooling: S.tool ? '신규 금형' : '구매품'},
-    overcap: {enabled: S.oc, od_ratio: m.cap[0] / W, height_ratio: m.cap[1] / W}, loop: {enabled: S.loop, hole_mm: +S.hole || 3.2, keyring: S.kr}, must: linesOf(S.must), notes: linesOf(S.notes), quantity: S.qty, empty: !!S.empty};
+  return {brand: S.brand, product_name: S.name || '용기', anchor: {cx: m.cx, hw: W / 2, bottom: m.bottom, ctop: m.top - m.stack.reduce((a, s) => a + s[1], 0)}, fill_ml: clamp(+S.fill || 50, 1, 5000), headspace_pct: +S.head, size: {width_mm: +S.w || 0, height_mm: +S.h || 0}, limits: {max_total_height_mm: +S.maxH || 0},
+    body: {height_ratio: (m.bottom - m.top) / W, profile: m.prof, bottom_radius_ratio: S.rb / 100, shoulder_radius_ratio: S.rs / 100, section: secs[S.sec], wall_mm: +S.wall || 1, material: S.mat, color: S.color},
+    neck: {finish: nk}, closure: {type: S.ct, max_height_mm: maxC, stack_ratio: m.stack.map((s, i) => [nameFor(i), s[0] / W, s[1] / W]), desc: S.desc},
+    overcap: {enabled: S.oc, od_ratio: m.cap[0] / W, height_ratio: m.cap[1] / W}, loop: {enabled: S.loop, hole_mm: +S.hole || 3.2, keyring: S.kr}, must: linesOf(S.must), empty: !!S.empty};
 }
 const AUTO = {mist: ['18/410', '20/410', '24/410'], lotion: ['24/410', '28/410', '33/400'], cap: ['18/410', '20/410', '24/410', '28/410', '33/400', '38/400'], dropper: ['18/400', '20/400'], trigger: ['28/400', '28/410']};
 function build() {
   let nk = S.neck; if (nk === 'auto') { const c = AUTO[S.ct], g = new Geom.Model(spec(c[0])), d = S.m.stack[0][0] / (2 * S.m.hw * Math.max(...S.m.prof.map(p => p[1]))) * g.W; nk = c.reduce((a, b) => Math.abs(Geom.neckFinish(b).T + 3.3 - d) < Math.abs(Geom.neckFinish(a).T + 3.3 - d) ? b : a); }
   const sp = spec(nk); model = new Geom.Model(sp); model.neckUsed = nk; probs = [];
-  if (fontsOk) { pages = Sheets.make(model, sp, S.demo ? null : photo); probs = [...new Set(pages.flatMap(p => p.prob))]; }
+  if (fontsOk) { pages = Sheets.make(model, sp, S.demo ? null : photo); probs = [...new Set(pages.flatMap(p => p.prob))]; const four = pages.length > 3; $('t4').hidden = !four; if (tab > pages.length) { tab = 0; tabsUi(); layout(); } }
 }
 function calc() { clearTimeout(timer); timer = setTimeout(() => { try { build(); } catch (e) { console.error(e); model = null; } results(); if (tab) drawSheet(); }, 120); }
 function results() {
@@ -76,13 +76,13 @@ function layout() {
   const w = $('wrap'), bw = w.clientWidth - 30, bh = w.clientHeight - 30, sheet = tab > 0; $('ov').style.display = sheet ? 'none' : ''; $('sheet').hidden = !sheet; $('addP').hidden = sheet; $('tip').hidden = sheet;
   if (sheet) drawSheet(); else if (photo) { const s = Math.min(bw / photo.w, bh / photo.h) * zoom; $('ov').style.width = Math.max(50, photo.w * s) + 'px'; $('ov').style.height = Math.max(50, photo.h * s) + 'px'; overlay(); }
 }
-function drawSheet() { const c = $('sheet'), w = $('wrap'); if (!pages) return; const s = Math.min((w.clientWidth - 30) / 420, (w.clientHeight - 30) / 297) * zoom, q = Math.min(window.devicePixelRatio || 1, 7000 / (420 * s)) * (zoom < 1.5 ? 1.5 : 1); c.width = Math.round(420 * s * q); c.height = Math.round(297 * s * q); c.style.width = 420 * s + 'px'; c.style.height = 297 * s + 'px'; Sheets.paint(c.getContext('2d'), pages[tab - 1], s * q); }
+function drawSheet() { const c = $('sheet'), w = $('wrap'); if (!pages) return; const s = Math.min((w.clientWidth - 30) / Sheets.PW, (w.clientHeight - 30) / Sheets.PH) * zoom, q = Math.min(window.devicePixelRatio || 1, 7000 / (Sheets.PW * s)) * (zoom < 1.5 ? 1.5 : 1); c.width = Math.round(Sheets.PW * s * q); c.height = Math.round(Sheets.PH * s * q); c.style.width = Sheets.PW * s + 'px'; c.style.height = Sheets.PH * s + 'px'; Sheets.paint(c.getContext('2d'), pages[tab - 1], s * q); }
 $('tabs').onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; tab = +b.dataset.t; zoom = 1; tabsUi(); layout(); }; const tabsUi = () => document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-selected', +b.dataset.t === tab));
 $('zI').onclick = () => { zoom = Math.min(8, zoom * 1.4); layout(); }; $('zO').onclick = () => { zoom = Math.max(.5, zoom / 1.4); layout(); }; $('zF').onclick = () => { zoom = 1; layout(); };
 const ro = new ResizeObserver(() => layout()); ro.observe($('wrap'));
 
 /* ---- 입력 칸 ---- */
-const F = ['name', 'doc', 'fill', 'head', 'w', 'h', 'maxH', 'maxC', 'low', 'empty', 'must', 'count', 'depth', 'domed', 'dr', 'cr', 'rb', 'rs', 'loop', 'hole', 'kr', 'ct', 'neck', 'desc', 'oc', 'tool', 'mat', 'color', 'qty', 'proc', 'wall', 'fin', 'notes'];
+const F = ['brand', 'name', 'fill', 'head', 'w', 'h', 'maxH', 'maxC', 'low', 'empty', 'must', 'count', 'depth', 'domed', 'dr', 'cr', 'rb', 'rs', 'loop', 'hole', 'kr', 'ct', 'neck', 'desc', 'oc', 'mat', 'color', 'wall'];
 $('neck').innerHTML = '<option value="auto">자동</option>' + Geom.neckList().map(n => `<option>${n}</option>`).join('');
 function form() {
   F.forEach(k => { const e = $(k); if (e === document.activeElement && e.type !== 'checkbox') return; if (e.type === 'checkbox') e.checked = !!S[k]; else e.value = S[k] == null ? '' : S[k]; }); document.querySelectorAll('#sec button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === S.sec));
@@ -105,7 +105,7 @@ async function out(name, blob) {
 const ready = () => { clearTimeout(timer); try { build(); } catch (e) { model = null; } results(); if (!model || !pages) { toast(fontsOk ? '계산이 안 되는 값이 있어요. 아래 안내를 확인해 주세요' : '글꼴을 불러오는 중이에요. 잠시 뒤 다시 눌러 주세요'); return false; } return true; };
 const pdfOut = async tiled => { if (!ready()) return; const n = safe(S.name) + '_도면' + (tiled ? '.ai' : '.pdf'); await out(n, await Sheets.pdf(pages, S.demo ? null : photo, tiled, S.name + ' 도면')); if (model.warn.some(w => w.bad)) toast('저장했어요. 빨간 안내를 해결한 뒤 보내는 게 좋아요'); };
 $('bPdf').onclick = () => pdfOut(false); $('bAi').onclick = () => pdfOut(true);
-$('bPng').onclick = async () => { if (!ready()) return; const n = tab || 1, c = document.createElement('canvas'), s = 8; c.width = 420 * s; c.height = 297 * s; Sheets.paint(c.getContext('2d'), pages[n - 1], s); out(`${safe(S.name)}_도면${n}.png`, await new Promise(r => c.toBlob(r, 'image/png'))); };
+$('bPng').onclick = async () => { if (!ready()) return; const n = tab || 1, c = document.createElement('canvas'), s = 8; c.width = Sheets.PW * s; c.height = Sheets.PH * s; Sheets.paint(c.getContext('2d'), pages[n - 1], s); out(`${safe(S.name)}_도면${n}.png`, await new Promise(r => c.toBlob(r, 'image/png'))); };
 $('bSave').onclick = () => out(safe(S.name) + '_작업.json', new Blob([JSON.stringify({kind: 'bottle-drawing', S, photo: S.demo || !photo ? null : photo.url})], {type: 'application/json'}));
 $('bOpen').onclick = () => $('fOpen').click(); $('fOpen').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const o = JSON.parse(await f.text()); if (o.kind !== 'bottle-drawing') throw 0; await load(o); toast('작업을 불러왔어요'); } catch (x) { toast('이 작업기에서 저장한 파일이 아니에요'); } };
 $('bNew').onclick = () => $('dlg').showModal(); $('dNo').onclick = () => $('dlg').close(); $('dYes').onclick = async () => { $('dlg').close(); if (ctl) ctl.abort(); hist = []; S = clone(DEF); await demo(); applyMust(false); tab = 0; tabsUi(); layout(); change(); };
