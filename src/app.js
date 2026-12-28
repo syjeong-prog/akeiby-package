@@ -123,14 +123,23 @@ function dieInfo() {
   // 안전 여백: 비우면 자동(상자 크기에 비례). 숫자를 넣으면 그 값으로
   const dS = Engine.safe({ ...a, safeOv: null }, BRAND), ov = S.safeOv || {};
   const mf = (k, lab, ph) => `<label class="mgf">${lab}<input type="number" step="0.5" min="0" data-mg="${k}" value="${ov[k] != null ? ov[k] : ''}" placeholder="${ph}"></label>`;
-  h += `<div class="mg"><b>안전 여백 mm</b> <span class="note">(비우면 자동)</span><div class="mgrow">${mf('v', '위아래', dS.v.toFixed(1))}${mf('h', '양옆', dS.h.toFixed(1))}${a.lid || a.bottom ? mf('f', '뚜껑·바닥 판', dS.v.toFixed(1)) : ''}</div><p class="note">바꾼 뒤 ‘자동 배치’를 누르면 새 여백으로 다시 앉혀요.</p></div>`;
+  const same = ov.v != null && ov.v === ov.h && (!(a.lid || a.bottom) || ov.f === ov.v) ? ov.v : null;
+  h += `<div class="mg"><b>안전 여백 mm</b> <span class="note">(비우면 자동 · 처음엔 자동)</span>
+    <div class="mgrow"><label class="mgf mgall">전체 면 · 모든 방향 한 번에<input type="number" step="0.5" min="0" data-mgall value="${same != null ? same : ''}" placeholder="자동"></label></div>
+    <div class="mgrow">${mf('v', '위아래', dS.v.toFixed(1))}${mf('h', '양옆', dS.h.toFixed(1))}${a.lid || a.bottom ? mf('f', '뚜껑·바닥 판', dS.v.toFixed(1)) : ''}</div>
+    <div class="row" style="margin-top:6px"><button class="btn alt" data-mgreset>자동으로 되돌리기</button><button class="btn" data-mgapply>이 여백으로 자동 배치</button></div></div>`;
   $('dieInfo').innerHTML = h;
   $('dieInfo').querySelectorAll('select').forEach(s => s.onchange = () => { S.a.cols[+s.dataset.col].role = s.value; });
+  const mgSet = o => { S.safeOv = o && Object.keys(o).length ? o : null; S.a.safeOv = S.safeOv; render(); save(); dieInfo(); };
+  const allIn = $('dieInfo').querySelector('[data-mgall]');
+  if (allIn) allIn.onchange = () => { const t = allIn.value.trim(); if (t === '') return mgSet(null); const v = Math.max(0, parseFloat(t) || 0); mgSet({ v, h: v, ...(a.lid || a.bottom ? { f: v } : {}) }); toast(`모든 면 여백을 ${v}mm로 정했어요. ‘이 여백으로 자동 배치’를 누르면 다시 앉혀요`, 4500); };
+  const rs = $('dieInfo').querySelector('[data-mgreset]'); if (rs) rs.onclick = () => { mgSet(null); toast('여백을 자동(처음 값)으로 되돌렸어요'); };
+  const ap = $('dieInfo').querySelector('[data-mgapply]'); if (ap) ap.onclick = () => autoLayout();
   $('dieInfo').querySelectorAll('[data-mg]').forEach(inp => inp.onchange = () => {
     const o = { ...(S.safeOv || {}) }, v = inp.value.trim() === '' ? null : Math.max(0, parseFloat(inp.value) || 0);
     if (v == null) delete o[inp.dataset.mg]; else o[inp.dataset.mg] = v;
-    S.safeOv = Object.keys(o).length ? o : null; S.a.safeOv = S.safeOv; render(); save();
-    toast('여백을 바꿨어요. 디자인을 새 여백에 맞추려면 ‘자동 배치’를 눌러 주세요', 4500);
+    mgSet(o);
+    toast('여백을 바꿨어요. ‘이 여백으로 자동 배치’를 누르면 다시 앉혀요', 4500);
   });
 }
 
