@@ -39,7 +39,7 @@ const AUTO = {mist: ['18/410', '20/410', '24/410'], lotion: ['24/410', '28/410',
 function build() {
   let nk = S.neck; if (nk === 'auto') { const c = AUTO[S.ct], g = new Geom.Model(spec(c[0])), d = S.m.stack[0][0] / (2 * S.m.hw * Math.max(...S.m.prof.map(p => p[1]))) * g.W; nk = c.reduce((a, b) => Math.abs(Geom.neckFinish(b).T + 3.3 - d) < Math.abs(Geom.neckFinish(a).T + 3.3 - d) ? b : a); }
   const sp = spec(nk); model = new Geom.Model(sp); model.neckUsed = nk; probs = [];
-  if (fontsOk) { pages = Sheets.make(model, sp, S.demo ? null : photo); probs = [...new Set(pages.flatMap(p => p.prob))]; const four = pages.length > 3; $('t4').hidden = !four; if (tab > pages.length) { tab = 0; tabsUi(); layout(); } }
+  if (fontsOk) { pages = Sheets.make(model, sp, S.demo ? null : photo); probs = [...new Set(pages.flatMap(p => p.prob))]; }
 }
 function calc() { clearTimeout(timer); timer = setTimeout(() => { try { build(); } catch (e) { console.error(e); model = null; } results(); if (tab) drawSheet(); }, 120); }
 function results() {

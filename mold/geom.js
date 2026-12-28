@@ -44,6 +44,12 @@ function fillet(P, R) {   // 꺾인 점마다 반지름 R[i]로 둥글림
   }
   o.push(P[P.length - 1]); return o;
 }
+function smooth(P) {   // 폭 점들을 꺾임 없이 잇기 (단조 3차 보간). P = [[x, z], ...]
+  const n = P.length, h = [], d = []; for (let i = 0; i < n - 1; i++) { h.push(P[i + 1][1] - P[i][1]); d.push((P[i + 1][0] - P[i][0]) / h[i]); }
+  const t = P.map((_, i) => !i ? d[0] : i === n - 1 ? d[n - 2] : d[i - 1] * d[i] <= 0 ? 0 : 2 * d[i - 1] * d[i] / (d[i - 1] + d[i])), o = [];
+  for (let i = 0; i < n - 1; i++) for (let k = 0; k < 8; k++) { const s = k / 8, a = s * s, b = a * s; o.push([(2 * b - 3 * a + 1) * P[i][0] + (b - 2 * a + s) * h[i] * t[i] + (3 * a - 2 * b) * P[i + 1][0] + (b - a) * h[i] * t[i + 1], P[i][1] + s * h[i]]); }
+  o.push(P[n - 1]); return o;
+}
 class Body {
   constructor(sp, W, H, ringR, ringH, nk) {
     const b = sp.body; Object.assign(this, {W, H, ringR, ringH, nk, t: b.wall_mm || 1, tb: b.bottom_mm || 1.3, push: b.pushup_mm == null ? 1.5 : b.pushup_mm});
@@ -51,6 +57,7 @@ class Body {
     let pr = (b.profile || [[0, 1], [1, 1]]).slice().sort((a, c) => a[0] - c[0]); const mx = Math.max(...pr.map(p => p[1])); pr = pr.map(p => [p[0], p[1] / mx]);
     const L = Math.min(W * .24, H * .24); this.rb = Math.min((b.bottom_radius_ratio == null ? .08 : b.bottom_radius_ratio) * W, L); this.rs = Math.min((b.shoulder_radius_ratio == null ? .1 : b.shoulder_radius_ratio) * W, L);
     const raw = pr.map(p => [W / 2 * p[1], p[0] * H]); if (raw[0][1] > 0) raw.unshift([raw[0][0], 0]); if (raw[raw.length - 1][1] < H) raw.push([raw[raw.length - 1][0], H]);
+    if (s.type === 'fluted' && s.domed && raw.length > 2) raw.splice(0, raw.length, ...smooth(raw));
     this.raw = raw; this.edge = fillet([[0, 0], ...raw, [0, H]], [0, this.rb, ...raw.slice(1, -1).map(() => Math.max(this.rs, W * .12)), this.rs, 0]).slice(1, -1);
     this.domed = this.ty === 'fluted' && !!s.domed;
     if (this.ty === 'fluted') {
