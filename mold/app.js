@@ -5,7 +5,7 @@ const CLA = HOST ? HOST.claude : window.claude;
 const $ = i => document.getElementById(i), KEY = 'bottle-drawing-v1', NS = 'http://www.w3.org/2000/svg', clone = o => JSON.parse(JSON.stringify(o)), clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const NAMES = {mist: ['칼라', '슬리브', '버튼'], lotion: ['칼라', '목', '펌프 헤드'], cap: ['캡'], dropper: ['칼라', '고무 벌브'], trigger: ['칼라', '몸통']};
 const DEF = {brand: '', name: '50ml 세로 볼륨 미스트 용기 (예시)', fill: 50, head: 14, w: 48, h: 51, maxH: '', maxC: 25, low: true, empty: true, must: '스프레이는 최대한 낮게 (2.5cm 이하)\n고리는 본체와 일체형', sec: 'fluted', count: 10, depth: 5.4, domed: true, dr: 60, cr: 12, rb: 10, rs: 12, loop: true, hole: 3.2, kr: true, ct: 'mist', neck: 'auto', desc: '', oc: true, mat: 'PP', color: '반투명 유백', wall: 1, demo: true,
-  m: {cx: 450, bottom: 900, top: 460, hw: 208, prof: [[0, 1], [1, .8]], stack: [[196, 120], [146, 34], [131, 115]], cap: [269, 256]}};
+  m: {cx: 450, bottom: 900, top: 460, hw: 208, prof: [[0, 1], [1, .8]], stack: [[182, 120], [139, 34], [121, 115]], cap: [269, 256]}};
 let S = clone(DEF), photo = null, model = null, pages = null, tab = 0, zoom = 1, hist = [], sample = null, dl = null, ctl = null, timer = 0, saveT = 0, fontsOk = false, probs = [];
 const toast = t => { const e = $('toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), 3200); };
 const nameFor = i => (NAMES[S.ct] || NAMES.mist)[i] || '부품 ' + (i + 1);
