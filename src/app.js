@@ -99,46 +99,57 @@ for (const [el, fn] of [[drop, f => loadDie(f)], [$('dropPp'), f => loadDeck(f)]
   el.ondrop = e => { e.preventDefault(); el.classList.remove('on'); const f = e.dataTransfer.files[0]; if (f) fn(f); };
 }
 async function loadDie(f) { await setDie(f.name, new Uint8Array(await f.arrayBuffer()), true); }
-async function setDie(name, bytes, auto, turn) {
+// 가로 배치는 아케이바이 디자인만 있음
+const canLay = () => BRAND.template !== 'simpleef';
+const cy0 = c => c.y0 ?? S.a.top, cy1 = c => c.y1 ?? S.a.bot;   // 면의 위·아래 (가로 배치는 면마다 다름)
+// act: 'turn' 칼선만 90° 돌리기 · 'h' 가로 배치로 · 'v' 세로 배치로
+async function setDie(name, bytes, auto, act) {
   if (!ready) { toast('준비 중이에요. 잠시 뒤 다시 시도해 주세요.'); return; }
   try {
     S.file = { name, bytes };
     S.g = await Dieline.readDieline(pdfjsLib, bytes.slice());
-    let hint = Dieline.dimsFromName(name), turned = false;
-    // 눕혀 그린 칼선은 세워서 작업 (저장해 둔 작업을 열 때는 배치가 어긋나지 않게 그대로)
-    if (turn || (auto && Dieline.isLying(S.g))) {
-      bytes = await Dieline.rotatePdf(PDFLib, bytes.slice()); S.file = { name, bytes };
+    let hint = Dieline.dimsFromName(name), turned = false; const was = S.lay;
+    // 눕혀 그린 칼선은 누운 그대로 가로 배치 (저장해 둔 작업을 열 때는 저장된 방향 그대로)
+    const lying = auto && !act && Dieline.isLying(S.g);
+    if (act) S.lay = act === 'h'; else if (auto) S.lay = lying && canLay();
+    const spin = act === 'h' ? (was ? 0 : 270) : act === 'v' ? (was ? 90 : 0) : act === 'turn' || (lying && !S.lay) ? 90 : 0;
+    if (spin) {
+      bytes = await Dieline.rotatePdf(PDFLib, bytes.slice(), spin); S.file = { name, bytes };
       S.g = await Dieline.readDieline(pdfjsLib, bytes.slice()); turned = true;
-      hint = Dieline.matchHint(hint, Dieline.analyze(S.g));
+      if (!S.lay) hint = Dieline.matchHint(hint, Dieline.analyze(S.g));
     }
-    S.a = Dieline.analyze(S.g, hint); S.a.safeOv = S.safeOv || null;
+    S.a = S.lay ? Dieline.analyzeLying(S.g, hint) : Dieline.analyze(S.g, hint); S.a.safeOv = S.safeOv || null;
     if (!S.a.cols.length) throw new Error('면을 찾지 못했어요');
     dieInfo();
     $('empty').style.display = 'none'; $('tools').hidden = false; $('zoomui').hidden = false;
     ['bAuto', 'bSync', 'bPdf', 'bAi', 'bPng', 'bSave'].forEach(i => $(i).disabled = false);
     fit();
-    if (auto) { autoLayout(); toast(S.a.warn && S.a.warn.scaled ? `칼선이 실제 크기의 ${Math.round(100 / S.a.warn.scaled)}%로 줄어 있어요. 100% 크기로 다시 저장해 넣어 주세요` : turned ? (turn ? '칼선을 90° 돌려서 다시 배치했어요' : '가로로 누운 칼선이라 90° 세워서 자동 배치했어요') : '칼선에 맞춰 자동 배치했어요 (되돌리기: ↶)', S.a.warn && S.a.warn.scaled ? 7000 : 3500); }
+    if (auto) { autoLayout(); toast(S.a.warn && S.a.warn.scaled ? `칼선이 실제 크기의 ${Math.round(100 / S.a.warn.scaled)}%로 줄어 있어요. 100% 크기로 다시 저장해 넣어 주세요` : S.lay ? (act ? '가로 배치로 바꿨어요' : '가로로 누운 칼선이라 가로 배치로 앉혔어요 (세로 배치로 바꿀 수 있어요)') : turned ? (act === 'v' ? '세로 배치로 바꿨어요' : act ? '칼선을 90° 돌려서 다시 배치했어요' : '가로로 누운 칼선이라 90° 세워서 자동 배치했어요') : '칼선에 맞춰 자동 배치했어요 (되돌리기: ↶)', S.a.warn && S.a.warn.scaled ? 7000 : 3500); }
     else render();
   } catch (e) { $('dieInfo').innerHTML = '<div class="warn">칼선을 읽지 못했어요: ' + esc(e.message) + '</div>'; }
 }
 const ROLES = { front: '앞면', back: '뒷면', left: '왼쪽 옆면', right: '오른쪽 옆면', glue: '안 씀' };
+const roleName = r => S.a && S.a.lay ? ({ left: '아래쪽 옆면', right: '위쪽 옆면' })[r] || ROLES[r] : ROLES[r];
 function dieInfo() {
   const a = S.a;
-  let h = `<div class="ok"><b>${esc(S.file.name)}</b><br>${a.magMode ? 'M100 칼선 인식 · ' : ''}실측 W ${a.W.toFixed(1)} × D ${a.D.toFixed(1)} × H ${a.H.toFixed(1)} mm · 뚜껑 ${a.lid ? ROLES[a.lid.on] + '에 붙음' : '없음'} · 바닥 ${a.bottom ? ROLES[a.bottom.on] + '에 붙음' : '없음'}</div>`;
+  const LID = a.lay ? '왼쪽 끝 판' : '뚜껑', BOT = a.lay ? '오른쪽 끝 판' : '바닥';
+  let h = `<div class="ok"><b>${esc(S.file.name)}</b><br>${a.lay ? '가로 배치 · ' : ''}${a.magMode ? 'M100 칼선 인식 · ' : ''}실측 W ${a.W.toFixed(1)} × D ${a.D.toFixed(1)} × H ${a.H.toFixed(1)} mm · ${LID} ${a.lid ? ROLES[a.lid.on] + '에 붙음' : '없음'} · ${BOT} ${a.bottom ? ROLES[a.bottom.on] + '에 붙음' : '없음'}</div>`;
   for (const w of a.warn || []) h += `<div class="warn">${esc(w)}${a.warn.scaled ? '' : ' — 칼선 실측값으로 작업해요. 칼선이 맞는지 확인해 주세요.'}</div>`;
-  h += '<table class="roles">' + a.cols.map((c, i) => `<tr><td>${c.w.toFixed(1)}mm 면</td><td><select data-col="${i}">${Object.entries(ROLES).map(([k, v]) => `<option value="${k}"${c.role === k ? ' selected' : ''}>${v}</option>`).join('')}</select></td></tr>`).join('') + '</table><p class="note">면 역할이 틀리면 고른 뒤 ‘자동 배치’를 다시 누르세요.</p><button class="btn alt" data-turn title="칼선이 누워 있는데 자동으로 서지 않았을 때">칼선 90° 돌리기</button>';
+  h += '<table class="roles">' + a.cols.map((c, i) => `<tr><td>${c.w.toFixed(1)}mm 면</td><td><select data-col="${i}">${Object.entries(ROLES).map(([k, v]) => `<option value="${k}"${c.role === k ? ' selected' : ''}>${roleName(k)}</option>`).join('')}</select></td></tr>`).join('') + '</table><p class="note">면 역할이 틀리면 고른 뒤 ‘자동 배치’를 다시 누르세요.</p>' + (canLay() ? `<div class="row" style="margin-top:6px"><button class="btn${a.lay ? ' alt' : ''}" data-lay="v" aria-pressed="${!a.lay}">세로 배치</button><button class="btn${a.lay ? '' : ' alt'}" data-lay="h" aria-pressed="${!!a.lay}">가로 배치</button></div>` : '') + (a.lay ? '' : '<button class="btn alt" data-turn title="칼선이 누워 있는데 자동으로 서지 않았을 때">칼선 90° 돌리기</button>');
   // 안전 여백: 비우면 자동(상자 크기에 비례). 숫자를 넣으면 그 값으로
   const dS = Engine.safe({ ...a, safeOv: null }, BRAND), ov = S.safeOv || {};
   const mf = (k, lab, ph) => `<label class="mgf">${lab}<input type="number" step="0.5" min="0" data-mg="${k}" value="${ov[k] != null ? ov[k] : ''}" placeholder="${ph}"></label>`;
   const same = ov.v != null && ov.v === ov.h && (!(a.lid || a.bottom) || ov.f === ov.v) ? ov.v : null;
   h += `<div class="mg"><b>안전 여백 mm</b> <span class="note">(비우면 자동 · 처음엔 자동)</span>
     <div class="mgrow"><label class="mgf mgall">전체 면 · 모든 방향 한 번에<input type="number" step="0.5" min="0" data-mgall value="${same != null ? same : ''}" placeholder="자동"></label></div>
-    <div class="mgrow">${mf('v', '위아래', dS.v.toFixed(1))}${mf('h', '양옆', dS.h.toFixed(1))}${a.lid || a.bottom ? mf('f', '뚜껑·바닥 판', dS.v.toFixed(1)) : ''}</div>
-    <details class="mgface"${ov.faces ? ' open' : ''}><summary>면마다 따로 정하기</summary>${a.cols.filter(c => c.role !== 'glue').map(c => { const fo = (ov.faces || {})[c.role] || {}, d = faceSafe(c.role), gs = Engine.safe(a, BRAND); return `<div class="mgrow"><span class="mgname">${ROLES[c.role]}</span><label class="mgf">위아래<input type="number" step="0.5" min="0" data-mgface="${c.role}" data-k="v" value="${fo.v != null ? fo.v : ''}" placeholder="${gs.v.toFixed(1)}"></label><label class="mgf">양옆<input type="number" step="0.5" min="0" data-mgface="${c.role}" data-k="h" value="${fo.h != null ? fo.h : ''}" placeholder="${gs.h.toFixed(1)}"></label></div>`; }).join('')}<p class="note">비우면 위의 전체 값을 따라요. 바꾸면 그 면의 요소가 바로 새 여백에 맞춰 움직여요.</p></details>
+    <div class="mgrow">${mf('v', '위아래', dS.v.toFixed(1))}${mf('h', '양옆', dS.h.toFixed(1))}${a.lid || a.bottom ? mf('f', a.lay ? '양 끝 판' : '뚜껑·바닥 판', dS.v.toFixed(1)) : ''}</div>
+    <details class="mgface"${ov.faces ? ' open' : ''}><summary>면마다 따로 정하기</summary>${a.cols.filter(c => c.role !== 'glue').map(c => { const fo = (ov.faces || {})[c.role] || {}, d = faceSafe(c.role), gs = Engine.safe(a, BRAND); return `<div class="mgrow"><span class="mgname">${roleName(c.role)}</span><label class="mgf">위아래<input type="number" step="0.5" min="0" data-mgface="${c.role}" data-k="v" value="${fo.v != null ? fo.v : ''}" placeholder="${gs.v.toFixed(1)}"></label><label class="mgf">양옆<input type="number" step="0.5" min="0" data-mgface="${c.role}" data-k="h" value="${fo.h != null ? fo.h : ''}" placeholder="${gs.h.toFixed(1)}"></label></div>`; }).join('')}<p class="note">비우면 위의 전체 값을 따라요. 바꾸면 그 면의 요소가 바로 새 여백에 맞춰 움직여요.</p></details>
     <div class="row" style="margin-top:6px"><button class="btn alt" data-mgreset>자동으로 되돌리기</button><button class="btn" data-mgapply>이 여백으로 자동 배치</button></div></div>`;
   $('dieInfo').innerHTML = h;
   $('dieInfo').querySelectorAll('select').forEach(s => s.onchange = () => { S.a.cols[+s.dataset.col].role = s.value; });
-  $('dieInfo').querySelector('[data-turn]').onclick = () => setDie(S.file.name, S.file.bytes, true, true);
+  const reDie = async act => { if (S.els.length && !(await ask('디자인을 처음부터 다시 앉혀요. 캔버스에서 손본 내용은 바뀌어요. 계속할까요?'))) return; setDie(S.file.name, S.file.bytes, true, act); };
+  const tb = $('dieInfo').querySelector('[data-turn]'); if (tb) tb.onclick = () => reDie('turn');
+  $('dieInfo').querySelectorAll('[data-lay]').forEach(b => b.onclick = () => { if ((b.dataset.lay === 'h') !== !!S.lay) reDie(b.dataset.lay); });
   const mgSet = o => {
     snap(); const before = S.a.cols.map(c => faceZone(c));
     if (o && o.faces) { for (const k of Object.keys(o.faces)) if (!Object.keys(o.faces[k]).length) delete o.faces[k]; if (!Object.keys(o.faces).length) delete o.faces; }
@@ -154,7 +165,7 @@ function dieInfo() {
     const o = JSON.parse(JSON.stringify(S.safeOv || {})), r = inp.dataset.mgface, k = inp.dataset.k, v = inp.value.trim() === '' ? null : Math.max(0, parseFloat(inp.value) || 0);
     o.faces = o.faces || {}; o.faces[r] = o.faces[r] || {};
     if (v == null) delete o.faces[r][k]; else o.faces[r][k] = v;
-    mgSet(o); toast(`${ROLES[r]} 여백을 바꿨어요`);
+    mgSet(o); toast(`${roleName(r)} 여백을 바꿨어요`);
   });
   $('dieInfo').querySelectorAll('[data-mg]').forEach(inp => inp.onchange = () => {
     const o = { ...(S.safeOv || {}) }, v = inp.value.trim() === '' ? null : Math.max(0, parseFloat(inp.value) || 0);
@@ -396,7 +407,7 @@ function placeArt(role, data, label, at) {
   let box;
   if (old) box = Engine.elBox(old, BRAND);
   else if (at) box = at;
-  else { const k = S.a && S.a.cols.find(c => c.role === 'back'); if (!k) return toast('먼저 칼선을 올려 주세요'); box = { x: k.x0 + 10, y: S.a.bot - 40, w: 25, h: 25 }; }
+  else { const k = S.a && S.a.cols.find(c => c.role === 'back'); if (!k) return toast('먼저 칼선을 올려 주세요'); box = S.a.lay ? { x: k.x1 - 40, y: k.y0 + 2, w: 25, h: k.y1 - k.y0 - 4 } : { x: k.x0 + 10, y: S.a.bot - 40, w: 25, h: 25 }; }
   const ar = data.ar || (data.hmm / data.wmm) || 1;
   // 원래 자리 크기 안에 비율 유지 (실제 크기를 아는 파일은 그보다 키우지 않음)
   const w = Math.min(box.w, box.h / ar, data.wmm || Infinity), h = w * ar;
@@ -411,14 +422,14 @@ function placeEps(role, d, label, at) {
   if (role === 'barcode' && d.code && !d.hasGlyphs) {
     snap(); S.copy.barcode = d.code; $('cBar').value = d.code; barState();
     if (old && old.type === 'barcode') old.code = d.code;
-    else { const b = old ? Engine.elBox(old, BRAND) : null; S.els = S.els.filter(e => e !== old); const k = S.a && S.a.cols.find(c => c.role === 'back'); S.els.push({ id: 'b' + Date.now(), type: 'barcode', role: 'barcode', code: d.code, x: b ? b.x : k.x0 + 7, y: b ? b.y + b.h - 23.3 : S.a.bot - 30, scale: 0.9 }); }
+    else { const b = old ? Engine.elBox(old, BRAND) : null; S.els = S.els.filter(e => e !== old); const k = S.a && S.a.cols.find(c => c.role === 'back'); S.els.push({ id: 'b' + Date.now(), type: 'barcode', role: 'barcode', code: d.code, x: b ? b.x : S.a.lay ? k.x1 - 40 : k.x0 + 7, y: b ? b.y + b.h - 23.3 : S.a.lay ? k.y0 + 2 : S.a.bot - 30, scale: 0.9 }); }
     render(); inspector(); save();
     return toast(`EPS에서 바코드 번호 ${d.code}를 읽어 같은 바코드를 벡터로 그렸어요`, 5000);
   }
   if (!d.vec.paths.length) return toast(d.code ? `EPS 그림은 못 읽었지만 번호 ${d.code}는 찾았어요. 바코드 번호 칸에 넣었어요.` : 'EPS를 읽지 못했어요. PDF나 AI로 저장해서 올려 주세요.', 6000), d.code && ($('cBar').value = d.code, formToCopy(), syncCopy());
   snap();
   let box;
-  if (old) box = Engine.elBox(old, BRAND); else if (at) box = at; else { const k = S.a.cols.find(c => c.role === 'back'); box = { x: k.x0 + 10, y: S.a.bot - 40, w: 30, h: 25 }; }
+  if (old) box = Engine.elBox(old, BRAND); else if (at) box = at; else { const k = S.a.cols.find(c => c.role === 'back'); box = S.a.lay ? { x: k.x1 - 40, y: k.y0 + 2, w: 30, h: k.y1 - k.y0 - 4 } : { x: k.x0 + 10, y: S.a.bot - 40, w: 30, h: 25 }; }
   // 원래 자리(바코드·마크 칸) 크기에 맞춰 비율 유지해서 넣음
   const ar = d.vec.h / d.vec.w, w = Math.min(d.vec.w, box.w, box.h / ar), h = w * ar;
   S.els = S.els.filter(e => e !== old);
@@ -461,6 +472,7 @@ for (const [inp, role, label] of [['fBarImg', 'barcode', '바코드']]) {
 const overBox = (p, q) => p.x < q.x + q.w - 0.2 && q.x < p.x + p.w - 0.2 && p.y < q.y + q.h - 0.2 && q.y < p.y + p.h - 0.2;
 function autoLayout() {
   if (!S.a) return;
+  if (S.lay && !canLay()) return setDie(S.file.name, S.file.bytes, true, 'v');   // 가로 배치가 없는 브랜드로 바꿨을 때
   formToCopy(); snap();
   const keep = S.els.filter(e => e.type === 'image');   // uploaded marks survive a re-layout
   const conts = S.els.filter(e => e.type === 'cont' && !e.auto);   // 사람이 만든 이어쓰기 칸도 유지
@@ -486,9 +498,9 @@ function syncCopy() {
   const back = S.a && S.a.cols.find(c => c.role === 'back');
   const rec = S.els.find(e => e.role === 'recycle');
   if (!S.copy.recycle && rec) S.els = S.els.filter(e => e !== rec);
-  if (S.copy.recycle && !rec && back) { const bc = S.els.find(e => e.role === 'barcode'); const b = bc ? Engine.elBox(bc, BRAND) : { y: S.a.bot - 30, h: 23 }; S.els.push({ id: 'r' + Date.now(), type: 'recycle', role: 'recycle', material: S.copy.material || '종이', sub: S.copy.materialSub || '', subPt: S.copy.materialSubPt || 0, x: back.x1 - 7 * S.a.W / 100 - 15, y: b.y + b.h - 15, w: 15, fill: 'black' }); }
+  if (S.copy.recycle && !rec && back) { const bc = S.els.find(e => e.role === 'barcode'); const b = bc ? Engine.elBox(bc, BRAND) : { x: back.x1, y: cy1(back) - 30, h: 23 }; S.els.push({ id: 'r' + Date.now(), type: 'recycle', role: 'recycle', material: S.copy.material || '종이', sub: S.copy.materialSub || '', subPt: S.copy.materialSubPt || 0, x: S.a.lay ? b.x - 18 : back.x1 - 7 * S.a.W / 100 - 15, y: b.y + b.h - 15, w: 15, fill: 'black' }); }
   applyFood();
-  if (!S.els.some(e => e.role === 'barcode') && back) S.els.push({ id: 'b' + Date.now(), type: 'barcode', role: 'barcode', code: S.copy.barcode, x: back.x0 + 7 * S.a.W / 100, y: S.a.bot - 7 * S.a.W / 100 - 23.3, scale: 0.9 });
+  if (!S.els.some(e => e.role === 'barcode') && back) S.els.push({ id: 'b' + Date.now(), type: 'barcode', role: 'barcode', code: S.copy.barcode, x: S.a.lay ? back.x1 - 40 : back.x0 + 7 * S.a.W / 100, y: S.a.lay ? back.y0 + 2 : S.a.bot - 7 * S.a.W / 100 - 23.3, scale: 0.9 });
   if (!S.els.some(e => e.role === 'chip')) S.els.push(...Engine.pantoneChip(S.a, BRAND));
   render(); inspector(); save();
 }
@@ -527,16 +539,16 @@ function faceSafe(role) {
   const g = Engine.safe(S.a, BRAND), f = (S.safeOv && S.safeOv.faces && S.safeOv.faces[role]) || {};
   return { v: f.v != null ? f.v : g.v, h: f.h != null ? f.h : g.h };
 }
-function faceZone(c, m) { const a = S.a, q = m || faceSafe(c.role); return { x0: c.x0 + q.h, y0: a.top + q.v, x1: c.x1 - q.h, y1: a.bot - q.v, role: c.role }; }
+function faceZone(c, m) { const q = m || faceSafe(c.role); return { x0: c.x0 + q.h, y0: cy0(c) + q.v, x1: c.x1 - q.h, y1: cy1(c) - q.v, role: c.role }; }
 // 여백이 바뀐 면의 요소를 새 안전 영역에 맞춰 옮김: 위쪽 요소는 위 여백만큼, 아래쪽은 아래 여백만큼, 폭을 채운 글 상자는 폭도 같이 바뀜
 function shiftFace(c, oz, nz) {
-  const a = S.a, dx0 = nz.x0 - oz.x0, dx1 = nz.x1 - oz.x1, dy0 = nz.y0 - oz.y0, dy1 = nz.y1 - oz.y1;
+  const dx0 = nz.x0 - oz.x0, dx1 = nz.x1 - oz.x1, dy0 = nz.y0 - oz.y0, dy1 = nz.y1 - oz.y1;
   if (![dx0, dx1, dy0, dy1].some(d => Math.abs(d) > 0.01)) return;
   const ow = oz.x1 - oz.x0, oh = oz.y1 - oz.y0;
   for (const el of S.els) {
     if (freeEl(el) || el.type === 'cont') continue;
     primsOf(el); const b = Engine.elBox(el, BRAND), cx = b.x + b.w / 2, cy = b.y + b.h / 2;
-    if (cx < c.x0 || cx > c.x1 || cy < a.top || cy > a.bot) continue;
+    if (cx < c.x0 || cx > c.x1 || cy < cy0(c) || cy > cy1(c)) continue;
     const box = el.type === 'flow' || (el.type === 'text' && el.w);
     if (box && Math.max(b.w, el.w || 0) > ow * 0.6) { el.x += dx0; el.w = Math.max(5, el.w + dx1 - dx0); }
     else { const t = (cx - oz.x0) / (ow || 1), d = t < 0.35 ? dx0 : t > 0.65 ? dx1 : (dx0 + dx1) / 2; el.x += d; }
@@ -551,7 +563,7 @@ function zones() {
   const { v: SAFE_V, h: SAFE_H } = Engine.safe(a, BRAND);
   const Z = a.cols.map(c => faceZone(c));
   const F = S.safeOv && S.safeOv.f != null ? S.safeOv.f : null;   // 뚜껑·바닥 판 여백(직접 정했을 때)
-  for (const z of [a.lid, a.bottom]) if (z) Z.push({ x0: z.x0 + (F ?? SAFE_H), y0: z.y0 + (F ?? SAFE_V), x1: z.x1 - (F ?? SAFE_H), y1: z.y1 - (F ?? SAFE_V), bottom: z === a.bottom });
+  for (const z of [a.lid, a.bottom]) if (z) Z.push({ x0: z.x0 + (F ?? SAFE_H), y0: z.y0 + (F ?? SAFE_V), x1: z.x1 - (F ?? SAFE_H), y1: z.y1 - (F ?? SAFE_V), bottom: !a.lay && z === a.bottom });
   const tf = Engine.topFlapZone(a); if (tf) Z.push(tf);
   return Z.filter(z => z.x1 - z.x0 > 2 && z.y1 - z.y0 > 2);
 }
@@ -749,7 +761,7 @@ function scaleSet(els, f, mode, anchor) {
 function snapLines(skip) {
   const a = S.a, X = [], Y = [];
   for (const c of a.cols) X.push(c.x0, c.x1, (c.x0 + c.x1) / 2);
-  Y.push(a.top, a.bot, (a.top + a.bot) / 2);
+  if (a.lay) for (const c of a.cols) Y.push(c.y0, c.y1, (c.y0 + c.y1) / 2); else Y.push(a.top, a.bot, (a.top + a.bot) / 2);
   for (const z of [a.lid, a.bottom]) if (z) { X.push((z.x0 + z.x1) / 2); Y.push(z.y0, z.y1, (z.y0 + z.y1) / 2); }
   for (const z of zones()) { X.push(z.x0, z.x1); Y.push(z.y0, z.y1); }
   for (const el of S.els) { if (el.lock || el.hidden || skip.has(el.id)) continue; const b = Engine.elBox(el, BRAND); X.push(b.x, b.x + b.w, b.x + b.w / 2); Y.push(b.y, b.y + b.h, b.y + b.h / 2); }
@@ -910,7 +922,7 @@ function del() { snap(); const rm = new Set(selEls().filter(x => !x.lock).map(x 
 document.querySelectorAll('[data-add]').forEach(b => b.onclick = () => {
   if (!S.a) return; snap();
   const c = S.a.cols.find(x => x.role === 'front') || S.a.cols[0];
-  const cx = c.x0 + c.w / 2, cy = S.a.top + S.a.H / 2;
+  const cx = (c.x0 + c.x1) / 2, cy = (cy0(c) + cy1(c)) / 2;
   const k = b.dataset.add, id = 'n' + Date.now();
   const P0 = BRAND.template === 'simpleef' ? 'black' : (BRAND.primary || 'navy');
   const el = k === 'text' ? { id, type: 'text', x: cx - 20, y: cy, size: 4, font: 'pt-b', fill: P0, text: '새 텍스트' }
@@ -956,8 +968,8 @@ function panelOf(b) { const z = zoneFor(b, zones()); return z || panelRaw(b); }
 function panelRaw(b) {
   const cx = b.x + b.w / 2, cy = b.y + b.h / 2, a = S.a;
   for (const z of [a.lid, a.bottom]) if (z && cx >= z.x0 && cx <= z.x1 && cy >= z.y0 && cy <= z.y1) return { x0: z.x0, x1: z.x1, y0: z.y0, y1: z.y1 };
-  const c = a.cols.find(c => cx >= c.x0 && cx <= c.x1);
-  return c ? { x0: c.x0, x1: c.x1, y0: a.top, y1: a.bot } : { x0: a.bbox.x0, x1: a.bbox.x1, y0: a.top, y1: a.bot };
+  const c = a.cols.find(c => cx >= c.x0 && cx <= c.x1 && (!a.lay || (cy >= c.y0 && cy <= c.y1)));
+  return c ? { x0: c.x0, x1: c.x1, y0: cy0(c), y1: cy1(c) } : { x0: a.bbox.x0, x1: a.bbox.x1, y0: a.top, y1: a.bot };
 }
 function doAlign(k) {
   const els = selEls().filter(x => !x.lock); if (!els.length) return;
@@ -1264,6 +1276,14 @@ async function open3D() {
   const crop = (x0, y0, x1, y1) => { const cv2 = document.createElement('canvas'); cv2.width = Math.max(2, Math.round((x1 - x0) * R.k)); cv2.height = Math.max(2, Math.round((y1 - y0) * R.k)); cv2.getContext('2d').drawImage(R.c, (x0 - R.ox) * R.k, (y0 - R.oy) * R.k, (x1 - x0) * R.k, (y1 - y0) * R.k, 0, 0, cv2.width, cv2.height); return cv2; };
   const F = col('front'), K = col('back'), Lc = col('left'), Rc = col('right');
   if (!F || !K || !Lc || !Rc) return toast('앞면·뒷면·양 옆면이 모두 있어야 3D로 볼 수 있어요');
+  if (a.lay) {
+    // 가로 배치: 앞면 위 띠 = 윗면, 아래 띠 = 아랫면, 양 끝 판 = 왼쪽·오른쪽. 뒷면은 상자를 굴렸을 때 바로 읽히는 방향
+    const cr = z => z && crop(z.x0, z.y0, z.x1, z.y1), Up = Rc, Dn = Lc;   // '오른쪽 옆면' 역할 = 앞면 바로 위 띠(접으면 윗면)
+    V3.tex = { front: cr(F), back: cr(K), top: cr(Up), bottom: cr(Dn), left: cr(a.lid), right: cr(a.bottom) };
+    V3.dim = { W: F.x1 - F.x0, D: Up.y1 - Up.y0, H: F.y1 - F.y0 }; V3.lidOn = V3.botOn = 'front'; V3.lay = { l: (a.lid && a.lid.on) || 'front', r: (a.bottom && a.bottom.on) || 'front' };
+    $('v3d').classList.add('on'); return draw3D();
+  }
+  V3.lay = false;
   const W = F.x1 - F.x0, D = Rc.x1 - Rc.x0, H = a.H;
   const tex = { front: crop(F.x0, a.top, F.x1, a.bot), back: crop(K.x0, a.top, K.x1, a.bot), left: crop(Lc.x0, a.top, Lc.x1, a.bot), right: crop(Rc.x0, a.top, Rc.x1, a.bot) };
   if (a.lid) tex.top = crop(a.lid.x0, a.top - D, a.lid.x1, a.top);
@@ -1289,7 +1309,10 @@ function faces3D() {
   const { W, D, H } = V3.dim, w = W / 2, d = D / 2, h = H / 2;
   const f = [
     ['front', [-w, h, d], [w, h, d], [-w, -h, d]], ['right', [w, h, d], [w, h, -d], [w, -h, d]],
-    ['back', [w, h, -d], [-w, h, -d], [w, -h, -d]], ['left', [-w, h, -d], [-w, h, d], [-w, -h, -d]]];
+    ['back', ...(V3.lay ? [[-w, -h, -d], [w, -h, -d], [-w, h, -d]] : [[w, h, -d], [-w, h, -d], [w, -h, -d]])], ['left', [-w, h, -d], [-w, h, d], [-w, -h, -d]]];
+  // 가로 배치에서 뒷면에 붙은 끝 판은 뒷면과 같이 뒤집혀 접힘
+  if (V3.lay && V3.lay.l === 'back') f[3] = ['left', [-w, -h, d], [-w, -h, -d], [-w, h, d]];
+  if (V3.lay && V3.lay.r === 'back') f[1] = ['right', [w, -h, -d], [w, -h, d], [w, h, -d]];
   const TOP = { front: [[-w, h, -d], [w, h, -d], [-w, h, d]], back: [[w, h, d], [-w, h, d], [w, h, -d]], right: [[-w, h, d], [-w, h, -d], [w, h, d]], left: [[w, h, -d], [w, h, d], [-w, h, -d]] };
   const BOT = { front: [[-w, -h, d], [w, -h, d], [-w, -h, -d]], back: [[w, -h, -d], [-w, -h, -d], [w, -h, d]], right: [[w, -h, d], [w, -h, -d], [-w, -h, d]], left: [[-w, -h, -d], [-w, -h, d], [w, -h, -d]] };
   f.push(['top', ...(TOP[V3.lidOn] || TOP.front)]); f.push(['bottom', ...(BOT[V3.botOn] || BOT.front)]);
@@ -1405,9 +1428,9 @@ $('bPng').onclick = async () => {
 };
 $('bSave').onclick = () => download(fileName('작업파일') + '.json', JSON.stringify(project()), 'application/json');
 $('bOpen').onclick = () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,application/json'; i.onchange = async () => { try { await loadProject(JSON.parse(await i.files[0].text())); toast('작업파일을 열었어요'); } catch (e) { toast('열지 못했어요: ' + e.message); } }; i.click(); };
-function project() { return { v: 2, brand: S.brand || 'akeiby', safeOv: S.safeOv || null, url: ($('slUrl') || {}).value || '', lkNo: ($('lkNo') || {}).value || '', file: S.file ? { name: S.file.name, b64: b64(S.file.bytes) } : null, copy: S.copy, spot: S.spot, marks: S.marks, live: S.live, op: S.op, glueBlank: S.glueBlank, rev: S.rev || 0, els: S.els, roles: S.a ? S.a.cols.map(c => c.role) : null, dim: S.a ? [S.a.W, S.a.D, S.a.H, S.a.cols.length] : null }; }
+function project() { return { v: 2, lay: !!S.lay, brand: S.brand || 'akeiby', safeOv: S.safeOv || null, url: ($('slUrl') || {}).value || '', lkNo: ($('lkNo') || {}).value || '', file: S.file ? { name: S.file.name, b64: b64(S.file.bytes) } : null, copy: S.copy, spot: S.spot, marks: S.marks, live: S.live, op: S.op, glueBlank: S.glueBlank, rev: S.rev || 0, els: S.els, roles: S.a ? S.a.cols.map(c => c.role) : null, dim: S.a ? [S.a.W, S.a.D, S.a.H, S.a.cols.length] : null }; }
 async function loadProject(p) {
-  useBrand(p.brand || 'akeiby'); S.safeOv = p.safeOv || null;
+  useBrand(p.brand || 'akeiby'); S.safeOv = p.safeOv || null; S.lay = !!p.lay;
   S.copy = Object.assign(S.copy, p.copy || {}); S.spot = true; /* 아케이바이 블루는 항상 별색(PANTONE 2736 C) */ S.marks = p.marks !== false; S.live = p.live !== false; S.op = p.op !== false; S.glueBlank = !!p.glueBlank; S.rev = p.rev || 0; copyToForm();
   if ($('slUrl')) { $('slUrl').value = p.url || ''; $('lkNo').value = p.lkNo || ''; }
   S.els = p.els || [];
