@@ -410,10 +410,11 @@ function analyze(g0,hint){
   const merge=(arr,key,a,b)=>{const m=[];arr.sort((p,q)=>(Math.abs(p[key]-q[key])<tol?0:p[key]-q[key])||(p.crease-q.crease)||p[a]-q[a]);for(const s of arr){const l=m[m.length-1];if(l&&Math.abs(l[key]-s[key])<tol&&l.red===!!s.crease&&(s[a]<l[b]-0.05||(s[a]>l[b]+0.05&&s[a]<=l[b]+6))){l[b]=Math.max(l[b],s[b]);}else m.push({...s,red:!!s.crease});}return m;};
   let VM=merge(V,'x','y0','y1'),HM=merge(Hs,'y','x0','x1');
   // drop a frame drawn around the whole sheet (page border / title block)
+  // 진짜 테두리는 끝에서 끝까지 이어짐. 길쭉한 상자의 풀칠 날개·바깥 옆면 선(전체의 88~91%)은 테두리가 아님
   const allX=L.flatMap(s=>[s.x1,s.x2]),allY=L.flatMap(s=>[s.y1,s.y2]);
   const fx0=Math.min(...allX),fx1=Math.max(...allX),fy0=Math.min(...allY),fy1=Math.max(...allY);
-  const isFrameV=v=>(Math.abs(v.x-fx0)<1||Math.abs(v.x-fx1)<1)&&v.y1-v.y0>(fy1-fy0)*0.8;
-  const isFrameH=h=>(Math.abs(h.y-fy0)<1||Math.abs(h.y-fy1)<1)&&h.x1-h.x0>(fx1-fx0)*0.8;
+  const isFrameV=v=>(Math.abs(v.x-fx0)<1||Math.abs(v.x-fx1)<1)&&v.y1-v.y0>(fy1-fy0)*0.97;
+  const isFrameH=h=>(Math.abs(h.y-fy0)<1||Math.abs(h.y-fy1)<1)&&h.x1-h.x0>(fx1-fx0)*0.97;
   const frame=VM.filter(isFrameV).length>=2||HM.filter(isFrameH).length>=2;
   if(frame){VM=VM.filter(v=>!isFrameV(v));HM=HM.filter(h=>!isFrameH(h));}
   const inFrame=p=>!frame||(p[0]>fx0+1&&p[0]<fx1-1&&p[1]>fy0+1&&p[1]<fy1-1);
@@ -498,9 +499,29 @@ function analyze(g0,hint){
   const bottom=botOn&&botOn.below>Dd*0.8?{x0:botOn.x0,x1:botOn.x1,y0:bot,y1:bot+Dd,on:botOn.role}:null;
   return {segs:g.segs,magMode,warn,W:Wd,D:Dd,H,top,bot,cols,lid,bottom,bbox,pageW:g.pageW,pageH:g.pageH};
 }
+// 눕혀 그린 칼선(접는 선이 가로): 시계 방향으로 90° 세운 도형
+function rotateGeom(g){return {pageW:g.pageH,pageH:g.pageW,segs:g.segs.map(s=>({...s,p:s.p.map(([x,y])=>[g.pageH-y,x])}))};}
+// 넓은 면·옆면이 번갈아 4개 (풀칠 날개 칸이 하나 더 있어도 됨)
+function isWrap(a){const w=a.cols.map(c=>c.w);if(w.length<4||w.length>5)return false;for(let i=0;i+3<w.length;i++)if(Math.abs(w[i]-w[i+2])<3&&Math.abs(w[i+1]-w[i+3])<3)return true;return false;}
+// 그대로는 면 4개가 안 나오고 세웠을 때만 나오면 누운 칼선
+function isLying(g){try{if(isWrap(analyze(g)))return false;}catch(e){}try{return isWrap(analyze(rotateGeom(g)));}catch(e){return false;}}
+// 파일명 치수 순서가 달라도(예: 355×25×10) 같은 세 숫자면 실측 순서로 맞춤
+function matchHint(h,a){if(!h)return h;const k=['W','D','H'],s=o=>k.map(x=>o[x]).sort((p,q)=>p-q),x=s(h),y=s(a);return x.every((v,i)=>Math.abs(v-y[i])<=2)?{W:a.W,D:a.D,H:a.H}:h;}
+// PDF 첫 쪽 내용을 시계 방향으로 90° 돌려 다시 저장 (인쇄 파일에 들어가는 칼선도 같이 서야 함)
+async function rotatePdf(PDFLib,bytes){
+  const doc=await PDFLib.PDFDocument.load(bytes),pg=doc.getPage(0),b=pg.getCropBox();
+  const r=(((pg.getRotation().angle+90)%360)+360)%360,{x,y,width:w,height:h}=b;
+  const m=r===90?[0,-1,1,0,-y,x+w]:r===180?[-1,0,0,-1,x+w,y+h]:r===270?[0,1,-1,0,y+h,-x]:[1,0,0,1,-x,-y];
+  const W=r%180?h:w,H=r%180?w:h,cx=doc.context;
+  const st=cx.register(cx.contentStream([PDFLib.pushGraphicsState(),PDFLib.concatTransformationMatrix(...m)])),en=cx.register(cx.contentStream([PDFLib.popGraphicsState()]));
+  pg.node.normalize();pg.node.wrapContentStreams(st,en);
+  pg.setRotation(PDFLib.degrees(0));
+  pg.setMediaBox(0,0,W,H);pg.setCropBox(0,0,W,H);pg.setBleedBox(0,0,W,H);pg.setTrimBox(0,0,W,H);pg.setArtBox(0,0,W,H);
+  return doc.save();
+}
 function median(a){const s=a.slice().sort((x,y)=>x-y);return s.length?s[Math.floor(s.length/2)]:0;}
 function dimsFromName(n){const m=/(\d+(?:\.\d+)?)\s*[x×*_\-]\s*(\d+(?:\.\d+)?)\s*[x×*_\-]\s*(\d+(?:\.\d+)?)\s*mm/i.exec(n||'');return m?{W:+m[1],D:+m[2],H:+m[3]}:null;}
-const api={readDieline,analyze,dimsFromName,isRed,isMag};
+const api={readDieline,analyze,isLying,matchHint,rotatePdf,dimsFromName,isRed,isMag};
 if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
 })(this);
 
@@ -1964,18 +1985,25 @@ for (const [el, fn] of [[drop, f => loadDie(f)], [$('dropPp'), f => loadDeck(f)]
   el.ondrop = e => { e.preventDefault(); el.classList.remove('on'); const f = e.dataTransfer.files[0]; if (f) fn(f); };
 }
 async function loadDie(f) { await setDie(f.name, new Uint8Array(await f.arrayBuffer()), true); }
-async function setDie(name, bytes, auto) {
+async function setDie(name, bytes, auto, turn) {
   if (!ready) { toast('준비 중이에요. 잠시 뒤 다시 시도해 주세요.'); return; }
   try {
     S.file = { name, bytes };
     S.g = await Dieline.readDieline(pdfjsLib, bytes.slice());
-    S.a = Dieline.analyze(S.g, Dieline.dimsFromName(name)); S.a.safeOv = S.safeOv || null;
+    let hint = Dieline.dimsFromName(name), turned = false;
+    // 눕혀 그린 칼선은 세워서 작업 (저장해 둔 작업을 열 때는 배치가 어긋나지 않게 그대로)
+    if (turn || (auto && Dieline.isLying(S.g))) {
+      bytes = await Dieline.rotatePdf(PDFLib, bytes.slice()); S.file = { name, bytes };
+      S.g = await Dieline.readDieline(pdfjsLib, bytes.slice()); turned = true;
+      hint = Dieline.matchHint(hint, Dieline.analyze(S.g));
+    }
+    S.a = Dieline.analyze(S.g, hint); S.a.safeOv = S.safeOv || null;
     if (!S.a.cols.length) throw new Error('면을 찾지 못했어요');
     dieInfo();
     $('empty').style.display = 'none'; $('tools').hidden = false; $('zoomui').hidden = false;
     ['bAuto', 'bSync', 'bPdf', 'bAi', 'bPng', 'bSave'].forEach(i => $(i).disabled = false);
     fit();
-    if (auto) { autoLayout(); toast(S.a.warn && S.a.warn.scaled ? `칼선이 실제 크기의 ${Math.round(100 / S.a.warn.scaled)}%로 줄어 있어요. 100% 크기로 다시 저장해 넣어 주세요` : '칼선에 맞춰 자동 배치했어요 (되돌리기: ↶)', S.a.warn && S.a.warn.scaled ? 7000 : 3500); }
+    if (auto) { autoLayout(); toast(S.a.warn && S.a.warn.scaled ? `칼선이 실제 크기의 ${Math.round(100 / S.a.warn.scaled)}%로 줄어 있어요. 100% 크기로 다시 저장해 넣어 주세요` : turned ? (turn ? '칼선을 90° 돌려서 다시 배치했어요' : '가로로 누운 칼선이라 90° 세워서 자동 배치했어요') : '칼선에 맞춰 자동 배치했어요 (되돌리기: ↶)', S.a.warn && S.a.warn.scaled ? 7000 : 3500); }
     else render();
   } catch (e) { $('dieInfo').innerHTML = '<div class="warn">칼선을 읽지 못했어요: ' + esc(e.message) + '</div>'; }
 }
@@ -1984,7 +2012,7 @@ function dieInfo() {
   const a = S.a;
   let h = `<div class="ok"><b>${esc(S.file.name)}</b><br>${a.magMode ? 'M100 칼선 인식 · ' : ''}실측 W ${a.W.toFixed(1)} × D ${a.D.toFixed(1)} × H ${a.H.toFixed(1)} mm · 뚜껑 ${a.lid ? ROLES[a.lid.on] + '에 붙음' : '없음'} · 바닥 ${a.bottom ? ROLES[a.bottom.on] + '에 붙음' : '없음'}</div>`;
   for (const w of a.warn || []) h += `<div class="warn">${esc(w)}${a.warn.scaled ? '' : ' — 칼선 실측값으로 작업해요. 칼선이 맞는지 확인해 주세요.'}</div>`;
-  h += '<table class="roles">' + a.cols.map((c, i) => `<tr><td>${c.w.toFixed(1)}mm 면</td><td><select data-col="${i}">${Object.entries(ROLES).map(([k, v]) => `<option value="${k}"${c.role === k ? ' selected' : ''}>${v}</option>`).join('')}</select></td></tr>`).join('') + '</table><p class="note">면 역할이 틀리면 고른 뒤 ‘자동 배치’를 다시 누르세요.</p>';
+  h += '<table class="roles">' + a.cols.map((c, i) => `<tr><td>${c.w.toFixed(1)}mm 면</td><td><select data-col="${i}">${Object.entries(ROLES).map(([k, v]) => `<option value="${k}"${c.role === k ? ' selected' : ''}>${v}</option>`).join('')}</select></td></tr>`).join('') + '</table><p class="note">면 역할이 틀리면 고른 뒤 ‘자동 배치’를 다시 누르세요.</p><button class="btn alt" data-turn title="칼선이 누워 있는데 자동으로 서지 않았을 때">칼선 90° 돌리기</button>';
   // 안전 여백: 비우면 자동(상자 크기에 비례). 숫자를 넣으면 그 값으로
   const dS = Engine.safe({ ...a, safeOv: null }, BRAND), ov = S.safeOv || {};
   const mf = (k, lab, ph) => `<label class="mgf">${lab}<input type="number" step="0.5" min="0" data-mg="${k}" value="${ov[k] != null ? ov[k] : ''}" placeholder="${ph}"></label>`;
@@ -1996,6 +2024,7 @@ function dieInfo() {
     <div class="row" style="margin-top:6px"><button class="btn alt" data-mgreset>자동으로 되돌리기</button><button class="btn" data-mgapply>이 여백으로 자동 배치</button></div></div>`;
   $('dieInfo').innerHTML = h;
   $('dieInfo').querySelectorAll('select').forEach(s => s.onchange = () => { S.a.cols[+s.dataset.col].role = s.value; });
+  $('dieInfo').querySelector('[data-turn]').onclick = () => setDie(S.file.name, S.file.bytes, true, true);
   const mgSet = o => {
     snap(); const before = S.a.cols.map(c => faceZone(c));
     if (o && o.faces) { for (const k of Object.keys(o.faces)) if (!Object.keys(o.faces[k]).length) delete o.faces[k]; if (!Object.keys(o.faces).length) delete o.faces; }
