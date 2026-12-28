@@ -127,13 +127,6 @@ function make(m, sp, photo) {
       if (t === 'loop') { const kd = Math.min(5.5, 36 / (2 * m.ro)), d = new View(c, X + 14 - m.lx * kd, Y + 6 - m.lz * kd, kd), clip = box(m.lx - 62 / kd, m.lz - 38 / kd, m.lx + 60, m.lz + 40 / kd); d.shape(I(diff(Geom.union(m.front, m.ringS, m.loop), m.hole), clip), .4, K, FL); d.vd(m.lz - m.ro, m.lz + m.ro, d.p(m.lx + m.ro, 0)[0] + 8, 'Ø' + f(2 * m.ro), m.lx, m.lx); d.hd(m.lx - m.ri, m.lx + m.ri, m.lz, m.ro * kd + 7, 'Ø' + f(2 * m.ri)); title(c, X, 24, '고리 (본체 일체형)'); }
       if (t === 'ring') { const kd = 1.75, d = new View(c, X - KD * .25 * kd, 110, kd); d.shape(diff(Geom.circle(0, 0, m.ro, 60), Geom.circle(0, 0, m.ri, 60)), .35, K, [0, 0, 0, .1]); const [cx, cz, R2] = ringAt(d, 0, 0); d.hd(cx - R2, cx + R2, cz - R2 + .5, -6, 'Ø' + f(KD)); title(c, X, 24, '키링'); } });
   }
-  /* 5. 금형 */
-  {
-    const c = page('금형 (단위 mm)'), mg = Math.max(8, m.W * .2), k = Math.min(196 / (Zt + 2 * mg), 180 / (W2 + ex + 2 * mg)), w = (W2 + ex + 2 * mg) * k, x = 110 - w / 2 + (W2 + mg) * k, y0 = 40 + mg * k, v = new View(c, x, y0, k), X0 = -W2 - mg, X1 = ex + mg, Y0 = -mg, Y1 = Zt + mg, a = v.p(X0, Y0), z = v.p(X1, Y1); c.st(.45); c.rect(a[0], a[1], z[0] - a[0], z[1] - a[1], FL); v.shape(m.full, .5, K, WH); v.lines(V, .16, [0, 0, 0, .5]); if (m.lp) { c.st(.45); c.circ(...v.p(m.lx, m.lz), m.ri * k); }
-    const r = mg * .24; [[X0, Y0, 1, 1], [X1, Y0, -1, 1], [X0, Y1, 1, -1], [X1, Y1, -1, -1]].forEach(([p, q, s, t]) => { const u = v.p(p + s * mg * .45, q + t * mg * .45), R = r * k; c.st(.25); c.circ(...u, R); c.st(.12); c.line([u[0] - R * 1.4, u[1]], [u[0] + R * 1.4, u[1]]); c.line([u[0], u[1] - R * 1.4], [u[0], u[1] + R * 1.4]); }); title(c, 110, 24, '금형 한쪽 면');
-    const zz = m.H * .3, S = diff([b.ring(zz)], [b.ring(zz, true)]), [w2, d2] = b.ext(zz), pk = Math.min(120 / (2 * d2), 130 / (W2 + ex)), px = 308, py = 142, t = new View(c, px, py, pk); t.hatch(S, 1.8); t.shape(S, .5); if (m.lp) { const x1 = b.rho(zz, 0), h = m.lth / 2; if (m.lx + m.ro > x1) t.lines([[[x1, -h], [m.lx + m.ro, -h], [m.lx + m.ro, h], [x1, h]]], .25, K, [1.8, 1.2]); }
-    const e = ex * pk + 17; c.st(.5, MG, [7, 1.5, 1.5, 1.5]); c.line([px - e, py], [px + e, py]); c.text(px - e, py + 2.5, '분할선', 5, {col: MG}); [1, -1].forEach(s => { const q = py + s * (d2 * pk + 5), T = q + s * 15; c.st(.7); c.line([px, q], [px, q + s * 11]); c.pl([[px, T], [px - 2.2, T - s * 5.5], [px + 2.2, T - s * 5.5]], true, K); c.text(px + 5, q + s * 7 - 1.5, '열림', 5); }); title(c, px, 24, '금형 열리는 방향');
-  }
   return out;
 }
 /* ---- 화면 ---- */

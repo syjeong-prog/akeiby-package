@@ -4,8 +4,8 @@ const EMB = /^#in-([0-9a-f]{6})$/i.exec(location.hash); let HOST = null; if (EMB
 const CLA = HOST ? HOST.claude : window.claude;
 const $ = i => document.getElementById(i), KEY = 'bottle-drawing-v1', NS = 'http://www.w3.org/2000/svg', clone = o => JSON.parse(JSON.stringify(o)), clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const NAMES = {mist: ['칼라', '슬리브', '버튼'], lotion: ['칼라', '목', '펌프 헤드'], cap: ['캡'], dropper: ['칼라', '고무 벌브'], trigger: ['칼라', '몸통']};
-const DEF = {brand: '', name: '50ml 세로 볼륨 미스트 용기 (예시)', fill: 50, head: 14, w: '', h: '', maxH: '', maxC: '', low: true, empty: false, must: '스프레이 높이는 최대한 낮게\n고리는 본체 일체형', sec: 'fluted', count: 10, depth: 5.4, domed: true, dr: 60, cr: 12, rb: 10, rs: 12, loop: true, hole: 3.2, kr: true, ct: 'mist', neck: 'auto', desc: '', oc: true, mat: 'PP', color: '반투명 유백', wall: 1, demo: true,
-  m: {cx: 450, bottom: 900, top: 460, hw: 195, prof: [[0, 1], [1, .87]], stack: [[176, 108], [129, 33], [117, 102]], cap: [258, 235]}};
+const DEF = {brand: '', name: '50ml 세로 볼륨 미스트 용기 (예시)', fill: 50, head: 14, w: 48, h: 51, maxH: '', maxC: 25, low: true, empty: true, must: '스프레이는 최대한 낮게 (2.5cm 이하)\n고리는 본체와 일체형', sec: 'fluted', count: 10, depth: 5.4, domed: true, dr: 60, cr: 12, rb: 10, rs: 12, loop: true, hole: 3.2, kr: true, ct: 'mist', neck: 'auto', desc: '', oc: true, mat: 'PP', color: '반투명 유백', wall: 1, demo: true,
+  m: {cx: 450, bottom: 900, top: 460, hw: 208, prof: [[0, 1], [1, .8]], stack: [[196, 120], [146, 34], [131, 115]], cap: [269, 256]}};
 let S = clone(DEF), photo = null, model = null, pages = null, tab = 0, zoom = 1, hist = [], sample = null, dl = null, ctl = null, timer = 0, saveT = 0, fontsOk = false, probs = [];
 const toast = t => { const e = $('toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), 3200); };
 const nameFor = i => (NAMES[S.ct] || NAMES.mist)[i] || '부품 ' + (i + 1);
@@ -126,7 +126,7 @@ addEventListener('paste', e => { const f = [...e.clipboardData.files].find(f => 
 const msg = t => { $('scanMsg').textContent = t; };
 async function take(f) {
   const u = URL.createObjectURL(f); try { await setPhoto(u); } catch (e) { return toast('이 사진은 열 수 없어요. JPG나 PNG로 바꿔 주세요'); } finally { URL.revokeObjectURL(u); } if (ctl) ctl.abort();
-  const was = S.demo; hist = []; if (was) Object.assign(S, {demo: false, name: '', must: S.must === DEF.must ? '' : S.must, low: false, empty: false, loop: false, oc: false, sec: 'round', color: '', mat: ''}); S.demo = false; tab = 0; zoom = 1; tabsUi();
+  const was = S.demo; hist = []; if (was) Object.assign(S, {demo: false, name: '', ...Object.fromEntries(['w', 'h', 'maxC'].map(k => [k, S[k] === DEF[k] ? '' : S[k]])), must: S.must === DEF.must ? '' : S.must, low: false, empty: false, loop: false, oc: false, sec: 'round', color: '', mat: ''}); S.demo = false; tab = 0; zoom = 1; tabsUi();
   const r = Detect.run(photo.el, photo.w, photo.h); if (r && r.conf) { use(r); msg('사진에서 윤곽을 찾았어요. 점을 끌어 맞춰 주세요.'); } else { const h = photo.h * .45, w = Math.min(photo.w * .3, h * .7); S.m = {cx: photo.w / 2, bottom: photo.h * .88, top: photo.h * .88 - h, hw: w / 2, prof: [[0, 1], [1, .95]], stack: Geom.STACK[S.ct].map(x => [x[1] * w, x[2] * w]), cap: [w * .7, w * .7]}; msg('윤곽을 자동으로 찾지 못했어요. 점을 끌어 용기에 맞춰 주세요.'); }
   if (!S.name) S.name = `${S.fill}ml 용기`; applyMust(true); layout(); change(); if (sample) scan();
 }
