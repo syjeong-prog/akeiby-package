@@ -134,7 +134,7 @@
   // 문단을 상자 너비에 고르게 나눔 (자간 자동 맞춤): 띄어쓰기를 벌리는 대신 줄마다 자간을 조금씩 좁혀 채움.
   // 문단 전체에서 벌어짐·좁힘이 가장 적은 줄 나눔을 고름. widthAt(k) = k번째 줄 폭(mm), tight = 좁힐 수 있는 최대 자간(1/1000em). 못 나누면 null
   const CW = new Map();
-  function fitRuns(runs, size, track, widthAt, tight) {
+  function fitRuns(runs, size, track, widthAt, tight, force) {
     const A = [];
     for (const r of runs) for (const c of Array.from(r.t)) { const sp = /\s/.test(c); if (sp && (!A.length || A[A.length - 1].sp)) continue; const k = r.font + c; let w = CW.get(k); if (w === undefined) CW.set(k, w = runWidth(r.font, c, 1, 0)); A.push({ c: sp ? ' ' : c, font: r.font, w, sp }); }
     while (A.length && A[A.length - 1].sp) A.pop();
@@ -148,7 +148,7 @@
       const lone = !A[e - 2] || A[e - 2].sp || !A[e + 1] || A[e + 1].sp || CLOSE.test(A[e + 1].c);   // '제품/은'처럼 한 글자만 떨어지는 곳은 되도록 피함
       return lone ? 2 : 0.8;
     };
-    const BP = []; for (let e = 1; e < N; e++) BP.push(cut(e));
+    const BP = []; for (let e = 1; e < N; e++) { const c = cut(e); BP.push(c === null && force && !A[e - 1].sp ? 400 : c); }   // force: 칸보다 긴 영어·숫자만 어쩔 수 없이 중간에서 나눔
     let cur = new Map([[0, { cost: 0, prev: null }]]), best = null;
     for (let k = 0; cur.size && k < 400; k++) {
       const W = widthAt(k) / size, next = new Map();
@@ -170,7 +170,7 @@
       }
       cur = next;
     }
-    if (!best) return null;
+    if (!best) return force ? null : fitRuns(runs, size, track, widthAt, tight, true);
     const lines = []; let end = N, p = best.prev;
     while (p) { lines.unshift(A.slice(p.at, end).reduce((a, q) => { const l = a[a.length - 1]; if (l && l.font === q.font) l.t += q.c; else a.push({ t: q.c, font: q.font }); return a; }, [])); end = p.node.end; p = p.node.prev; }
     return lines;
@@ -1110,7 +1110,8 @@
     const pfonts = {};
     const pfont = async k => {
       k = fk_(k);
-      if (!pfonts[k]) { const f = await doc.embedFont(fontBytes[k], { subset: false }); pfonts[k] = { f, key: page.node.newFontDictionary('F' + k.replace(/\W/g, ''), f.ref) }; }
+      if (!pfonts[k]) { // 숫자 사이 줄표·쌍점 등을 다른 모양으로 바꾸는 폰트 기능은 끔: 바뀐 글자는 폭 정보가 없어 '02- 2039- 5655'처럼 벌어지고, 화면·인쇄 PDF와도 모양이 달라짐
+        const f = await doc.embedFont(fontBytes[k], { subset: false, features: { calt: false, clig: false, liga: false, rlig: false, dlig: false } }); pfonts[k] = { f, key: page.node.newFontDictionary('F' + k.replace(/\W/g, ''), f.ref) }; }
       return pfonts[k];
     };
     const fillOps = (fill, forceSpot) => (spotOf[fill] && (spot || forceSpot)) ? [op('cs', [PDFName.of(spotOf[fill])]), op('scn', [N(1)])] : [op('k', brand.colors[fill].cmyk.map(N))];
