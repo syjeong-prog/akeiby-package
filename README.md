@@ -16,7 +16,7 @@
 | `src/eps.js` | EPS 파일 읽기 |
 | `src/brand.json` | AKEIBY 색·로고·아이콘 + 공식 분리배출 도안 + 식품용 마크 |
 | `src/simpleef.json` | SIMPLEEF 색·로고·도장·옆면 글자 |
-| `mold/` | **금형 제작** 작업기 (용기 도면). 빌드 없이 이 폴더 파일이 그대로 열려요 |
+| `mold/` | **금형 제작** 작업기 (용기 도면, 미스트·펌프·크림·튜브 등 9종). 빌드 없이 이 폴더 파일이 그대로 열려요 |
 | `src/mold-host.js` | 단상자 작업기에서 금형 제작 화면을 여닫는 연결 부분 |
 | `src/pt-*.otf` | 글자 폭 계산용 Pretendard |
 | `fonts/*.ttf` | 수정 가능한 .ai에 넣는 Pretendard |

@@ -55,45 +55,51 @@ input[type=range]{width:100%;accent-color:var(--brand);height:28px;margin:0}
 .btn{width:100%;min-height:42px;border:0;border-radius:10px;background:var(--brand);color:#fff;font-weight:700;margin-top:8px;padding:8px 12px}.btn.alt{background:var(--field);color:var(--ink);border:1px solid var(--line)}
 .read{font-size:13px;background:color-mix(in srgb,var(--brand) 10%,transparent);border-radius:10px;padding:7px 10px;margin-top:7px}
 .seg{display:grid;grid-template-columns:repeat(4,1fr);background:var(--field);border:1px solid var(--line);border-radius:10px;padding:3px;gap:2px}.seg button{border:0;background:transparent;border-radius:8px;min-height:36px;padding:4px 2px;font-size:13px;font-weight:600}.seg button[aria-pressed=true]{background:var(--brand);color:#fff}
-details summary{cursor:pointer;font-size:13px;color:var(--mute);padding:10px 0 0}
+#more summary{cursor:pointer;font-size:14.5px;font-weight:800}#more section{border-top:1px solid var(--line);margin-top:14px;padding-top:10px}#more h3{font-size:13.5px;margin:0}
+#types{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}#types button{display:grid;justify-items:center;gap:3px;border:1px solid var(--line);background:var(--field);border-radius:12px;padding:8px 2px 7px;font-size:13px;font-weight:600}#types svg{width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linejoin:round;stroke-linecap:round}#types button:hover{border-color:var(--brand)}#types button[aria-pressed=true]{background:var(--brand);border-color:var(--brand);color:#fff}
+.mini,#reqs{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.mini button,#reqs button,#cancelB{border:1px solid var(--line);background:var(--field);border-radius:999px;min-height:36px;padding:5px 12px;font-size:13px;font-weight:600}.mini button:hover,#reqs button:hover{border-color:var(--brand)}#reqs button[aria-pressed=true]{background:color-mix(in srgb,var(--brand) 14%,var(--panel));border-color:var(--brand)}#ov.pick{cursor:crosshair}
 output{float:right;color:var(--ink)}
 </style>
 <div id="main">
 <aside>
-  <section class="step"><h2><b>1</b>용기 사진</h2>
-    <button class="drop" id="drop"><b>사진을 끌어다 놓거나 눌러서 선택</b><span class="note">정면에서 찍은 사진일수록 정확해요</span></button><input type="file" id="fPhoto" accept="image/*" hidden>
-    <button class="btn" id="bScan" hidden>Claude로 사진 다시 읽기</button><p class="note" id="scanMsg" role="status"></p>
+  <section class="step"><h2><b>1</b>용기 종류</h2><div id="types" role="group" aria-label="용기 종류"><button data-v="mist"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 9h6v3H9zM10 5h4v4h-4zM7 12h10l1 9H6zM16 6l3-1M16 7.500h3"/></svg>미스트</button><button data-v="lotion"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 8h4v3h-4zM11 5h2v3h-2zM6 3h9v2H6v2M7 11h10v10H7z"/></svg>펌프</button><button data-v="foam"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8h8v3H8zM11 5h2v3h-2zM5 2.500h11v2.500H5M7 11h10v10H7z"/></svg>거품 펌프</button><button data-v="jar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16v5H4zM5 12h14v8H5z"/></svg>크림 용기</button><button data-v="tube"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17h6v4H9zM5 3h14l-3 14H8zM5 5h14"/></svg>튜브</button><button data-v="flip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8v5H8zM8 7h8M7 9h10l1 3v9H6v-9z"/></svg>원터치 캡</button><button data-v="cap"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6v5H9zM7 9h10v12H7zM11 5v3M13 5v3"/></svg>돌림 캡</button><button data-v="dropper"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.500 3h3v4h-3zM9 7h6v4H9zM7 11h10v10H7zM12 11v7"/></svg>스포이드</button><button data-v="trigger"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 8h6v3H9zM5 4h11v4H9M7 5v4M7 11h10l1 10H6z"/></svg>분무기</button></div></section>
+  <section class="step"><h2><b>2</b>용기 사진</h2>
+    <button class="drop" id="drop"><b>사진을 끌어다 놓거나 눌러서 선택</b><span class="note">없으면 기본 모양으로 그려요</span></button><input type="file" id="fPhoto" accept="image/*" hidden>
+    <p class="note" id="scanMsg" role="status"></p>
+    <div class="mini"><button id="bBox">용기 다시 고르기</button><button id="bClosed">캡 닫은 모습 고르기</button><button id="bRot">사진 돌리기</button><button id="bScan" hidden>Claude로 사진 다시 읽기</button></div>
   </section>
-  <section class="step"><h2><b>2</b>용량과 필수사항</h2>
-    <label for="fill">용량 (ml)</label><input id="fill" type="number" min="1" max="5000" step="any" inputmode="decimal">
-    <label for="must">필수사항 (한 줄에 하나씩)</label><textarea id="must" placeholder="전체 높이 15cm 이하&#10;펌프는 잠금 기능 포함&#10;재질은 PET"></textarea>
+  <section class="step"><h2><b>3</b>용량과 요청사항</h2>
+    <div class="row"><div><label for="fill">용량 (ml)</label><input id="fill" type="number" min="1" max="5000" step="any" inputmode="decimal"></div><div><label for="name">품명</label><input id="name"></div></div>
+    <label for="must">요청사항 (한 줄에 하나씩)</label><textarea id="must" placeholder="전체 높이 15cm 이하&#10;재질은 PET"></textarea>
+    <div id="reqs" role="group" aria-label="자주 쓰는 요청사항"></div>
     <div class="read" id="read" hidden></div>
-    <label class="chk" for="low"><input type="checkbox" id="low">스프레이·마개를 최대한 낮게</label>
+    <label class="chk" for="low" id="lowL"><input type="checkbox" id="low">스프레이·펌프를 최대한 낮게</label>
     <label class="chk" for="empty"><input type="checkbox" id="empty">공병으로 출시 (내용물 충전 없음)</label>
-    <details id="dSize"><summary>크기를 직접 정하기</summary><div class="row">
+    <label class="chk" for="oc" id="ocL"><input type="checkbox" id="oc">마개를 덮는 캡이 있어요</label>
+    <label class="chk" for="loop" id="loopL"><input type="checkbox" id="loop">키링 고리가 있어요</label>
+  </section>
+  <details id="more" class="step"><summary>더 자세히 (크기, 모양, 재질)</summary>
+    <section id="dSize"><h3>크기 직접 정하기</h3><div class="row">
       <div><label for="w">본체 폭 (mm)</label><input id="w" type="number" min="10" step="any" placeholder="자동"></div><div><label for="h">본체 높이 (mm)</label><input id="h" type="number" min="10" step="any" placeholder="자동"></div>
       <div><label for="maxH">전체 높이 제한</label><input id="maxH" type="number" min="10" step="any" placeholder="없음"></div><div><label for="maxC">마개 높이 제한</label><input id="maxC" type="number" min="5" step="any" placeholder="없음"></div></div>
-      <label for="head">여유 용량 <output id="headO"></output></label><input id="head" type="range" min="6" max="30"></details>
-  </section>
-  <section class="step"><h2><b>3</b>본체 모양</h2>
+      <label for="head">여유 용량 <output id="headO"></output></label><input id="head" type="range" min="6" max="30"></section>
+  <section id="secStep"><h3>본체 모양</h3>
     <div class="seg" id="sec" role="group" aria-label="본체 단면"><button data-v="round">원형</button><button data-v="fluted">세로 볼륨</button><button data-v="oval">타원</button><button data-v="rounded_rect">사각</button></div>
     <div id="oFl"><div class="row"><div><label for="count">볼륨 개수</label><input id="count" type="number" min="5" max="40"></div><div><label for="depth">골 깊이 <output id="depthO"></output></label><input id="depth" type="range" min="1" max="12" step=".2"></div></div><label class="chk" for="domed"><input type="checkbox" id="domed">볼륨 위쪽이 하나하나 둥글어요</label></div>
     <div id="oDr"><label for="dr">두께 (폭 대비) <output id="drO"></output></label><input id="dr" type="range" min="25" max="100"></div>
     <div id="oCr"><label for="cr">모서리 둥글기 <output id="crO"></output></label><input id="cr" type="range" min="2" max="48"></div>
     <div class="row"><div><label for="rb">바닥 둥글기</label><input id="rb" type="range" min="0" max="24"></div><div id="oRs"><label for="rs">어깨 둥글기</label><input id="rs" type="range" min="0" max="24"></div></div>
-    <label class="chk" for="loop"><input type="checkbox" id="loop">키링 고리 (본체 일체형)</label>
     <div id="oLp"><div class="row"><div><label for="hole">고리 구멍 (mm)</label><input id="hole" type="number" min="1.5" max="15" step=".1"></div></div><label class="chk" for="kr"><input type="checkbox" id="kr">체인과 링도 그리기</label></div>
   </section>
-  <section class="step"><h2><b>4</b>마개와 캡</h2>
-    <div class="row"><div><label for="ct">마개 종류</label><select id="ct"><option value="mist">미스트 스프레이</option><option value="lotion">로션 펌프</option><option value="cap">돌림 캡</option><option value="dropper">스포이드</option><option value="trigger">분무기(트리거)</option></select></div><div><label for="neck">넥 규격</label><select id="neck"></select></div></div>
+  <section><h3>마개</h3>
+    <label for="neck">넥 규격</label><select id="neck"></select>
     <label for="desc">마개 사양</label><input id="desc" placeholder="예: 백색, 토출량 0.10~0.15 ml">
-    <label class="chk" for="oc"><input type="checkbox" id="oc">마개를 덮는 캡이 있어요</label>
   </section>
-  <section class="step"><h2><b>5</b>재질과 도면 정보</h2>
-    <div class="row"><div><label for="brand">브랜드명</label><input id="brand" placeholder="비우면 품명"></div><div><label for="name">품명</label><input id="name"></div>
-    <div><label for="mat">재질</label><input id="mat" list="mats" placeholder="예: HDPE"><datalist id="mats"><option>PP<option>PET<option>PETG<option>HDPE<option>LDPE</datalist></div><div><label for="color">색</label><input id="color" placeholder="예: 반투명 유백"></div>
+  <section><h3>재질과 도면 정보</h3>
+    <div class="row"><div><label for="brand">브랜드명</label><input id="brand" placeholder="비우면 품명"></div>    <div><label for="mat">재질</label><input id="mat" list="mats" placeholder="예: HDPE"><datalist id="mats"><option>PP<option>PET<option>PETG<option>HDPE<option>LDPE</datalist></div><div><label for="color">색</label><input id="color" placeholder="예: 반투명 유백"></div>
     <div><label for="wall">살두께 (mm)</label><input id="wall" type="number" min=".5" max="4" step=".1"></div></div>
   </section>
+  </details>
 </aside>
 <style>
 #right{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;padding:12px 12px 12px 0;gap:10px}
@@ -120,10 +126,10 @@ output{float:right;color:var(--ink)}
 @media(max-width:600px){body{overflow:auto}#app,html,body{height:auto}#main{grid-template-columns:minmax(0,1fr)}aside{overflow:visible;padding-bottom:0}#right{padding:0 12px 20px;grid-template-rows:auto auto 120vw auto}#res{max-height:none}}
 </style>
 <div id="right">
-  <div id="tabs" role="tablist"><button role="tab" data-t="0">사진 맞추기</button><button role="tab" data-t="1">1 디자인</button><button role="tab" data-t="2">2 조립</button><button role="tab" data-t="3">3 본체</button><button role="tab" data-t="4">4 캡·마개</button></div>
+  <div id="tabs" role="tablist"><button role="tab" data-t="0" id="tab0">사진 맞추기</button><button role="tab" data-t="1">1 디자인</button><button role="tab" data-t="2">2 조립</button><button role="tab" data-t="3">3 본체</button><button role="tab" data-t="4">4 캡·마개</button></div>
   <div id="bar">
     <div id="tip"><span></span></div>
-    <div id="addP"><button id="bAdd">폭 점 추가</button><button id="bDel">폭 점 빼기</button></div>
+    <div id="addP"><button id="bAdd">폭 점 추가</button><button id="bDel">폭 점 빼기</button></div><button id="cancelB" hidden>취소</button>
     <div id="zoom"><button id="zO" aria-label="축소">−</button><button id="zF">맞춤</button><button id="zI" aria-label="확대">+</button></div>
   </div>
   <div id="wrap"><div id="stage"><svg id="ov" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="사진 위에서 용기 비율 맞추기"></svg><canvas id="sheet" hidden></canvas></div>

@@ -2,7 +2,7 @@
 const Geom = (() => {
 const IN = 25.4, PI = Math.PI, sin = Math.sin, cos = Math.cos, sqrt = Math.sqrt;
 // T, E, 400H, 410H, 415H (inch, 허용범위 중간값), 산/인치
-const NECK = {13:[.508,.448,0,0,.452,12],15:[.575,.515,0,0,.557,12],18:[.696,.612,.371,.523,.617,8],20:[.775,.691,.371,.554,.742,8],22:[.854,.770,.371,.585,.837,8],24:[.932,.848,.400,.646,.957,8],28:[1.078,.984,.400,.708,1.082,6],33:[1.253,1.159,.403,0,0,6],38:[1.464,1.370,.403,0,0,6]};
+const NECK = {13:[.508,.448,0,0,.452,12],15:[.575,.515,0,0,.557,12],18:[.696,.612,.371,.523,.617,8],20:[.775,.691,.371,.554,.742,8],22:[.854,.770,.371,.585,.837,8],24:[.932,.848,.400,.646,.957,8],28:[1.078,.984,.400,.708,1.082,6],33:[1.253,1.159,.403,0,0,6],38:[1.464,1.370,.403,0,0,6],40:[1.565,1.476,.403,0,0,6],43:[1.639,1.545,.403,0,0,6],48:[1.855,1.761,.403,0,0,6],53:[2.050,1.956,.408,0,0,6],58:[2.207,2.113,.408,0,0,6],63:[2.444,2.350,.408,0,0,6],70:[2.719,2.625,.408,0,0,6],89:[3.494,3.374,.535,0,0,5]};
 const neckList = () => { const o = []; for (const d in NECK) [400,410,415].forEach((h, i) => { if (NECK[d][2 + i]) o.push(d + '/' + h); }); return o; };
 function neckFinish(f) {
   const [d, h] = f.split('/').map(Number), n = NECK[d], r = v => Math.round(v * IN * 10) / 10;
@@ -53,12 +53,13 @@ function smooth(P) {   // 폭 점들을 꺾임 없이 잇기 (단조 3차 보간
 class Body {
   constructor(sp, W, H, ringR, ringH, nk) {
     const b = sp.body; Object.assign(this, {W, H, ringR, ringH, nk, t: b.wall_mm || 1, tb: b.bottom_mm || 1.3, push: b.pushup_mm == null ? 1.5 : b.pushup_mm});
-    const s = b.section || {type: 'round'}; this.sec = s; this.ty = s.type; this.dr = (s.type === 'oval' || s.type === 'rounded_rect') ? (s.depth_ratio || .6) : 1;
+    const s = b.section || {type: 'round'}; this.sec = s; this.ty = s.type; this.dr = (s.type === 'oval' || s.type === 'rounded_rect') ? (s.depth_ratio || .6) : s.type === 'tube' ? 2 / PI : 1; this.tube = s.type === 'tube'; if (this.tube) { this.push = 0; this.tb = 5; }
     let pr = (b.profile || [[0, 1], [1, 1]]).slice().sort((a, c) => a[0] - c[0]); const mx = Math.max(...pr.map(p => p[1])); pr = pr.map(p => [p[0], p[1] / mx]);
     const L = Math.min(W * .24, H * .24); this.rb = Math.min((b.bottom_radius_ratio == null ? .08 : b.bottom_radius_ratio) * W, L); this.rs = Math.min((b.shoulder_radius_ratio == null ? .1 : b.shoulder_radius_ratio) * W, L);
     const raw = pr.map(p => [W / 2 * p[1], p[0] * H]); if (raw[0][1] > 0) raw.unshift([raw[0][0], 0]); if (raw[raw.length - 1][1] < H) raw.push([raw[raw.length - 1][0], H]);
     if (s.type === 'fluted' && s.domed && raw.length > 2) raw.splice(0, raw.length, ...smooth(raw));
     this.domed = this.ty === 'fluted' && !!s.domed;
+    if (this.tube) this.rs = W / PI * .3;   // 튜브 어깨(원뿔) 높이
     const mkEdge = () => fillet([[0, 0], ...raw, [0, H]], [0, this.rb, ...raw.slice(1, -1).map(() => Math.max(this.rs, W * .12)), this.rs, 0]).slice(1, -1);
     // 바닥 모서리를 둥글려도 실제 최대 폭이 치수(W)와 같게
     const wide = Math.max(...(this.domed ? [Body.at(raw, this.rb), ...raw.filter(p => p[1] >= this.rb).map(p => p[0])] : mkEdge().map(p => p[0]))), fx = W / 2 / wide; raw.forEach(p => { p[0] *= fx; });
@@ -77,23 +78,28 @@ class Body {
     const w = this.lin(z); let r = this.k * w; const c = w - r, zc = this.H - this.rt; if (z > zc) r *= sqrt(Math.max(0, 1 - ((z - zc) / this.rt) ** 2));   // 옆선 폭에 맞춰 줄여야 단차가 없음
     const rb = Math.min(this.rb, r * .9); if (z < rb) r -= rb - sqrt(Math.max(0, rb * rb - (rb - z) ** 2)); return [c, Math.max(r, .01)];
   }
-  par(z) { if (this.domed) { const [c, r] = this.lobe(z); return [c, r, c + .02 * this.W]; } const w = this.w(z); if (this.ty === 'fluted') return [(1 - this.k) * w, this.k * w, (1 - this.k) * w + .01 * w]; return [w, w * this.dr, Math.min((this.sec.corner_ratio || .12) * 2 * w, w * this.dr * .98)]; }
+  /* 튜브: 끝(z=0)은 납작하게 접합, 어깨는 원. 어느 높이든 둘레는 같다 */
+  tubePar(z) {
+    const R = this.W / PI, y = Math.min(1, z / (this.H - this.rs)), b = Math.max(R * y, .4), per = a => PI * (3 * (a + b) - sqrt((3 * a + b) * (a + 3 * b))); let lo = b, hi = this.W / 2; for (let i = 0; i < 22; i++) { const m = (lo + hi) / 2; if (per(m) < 2 * PI * R) lo = m; else hi = m; }
+    const e = Math.min(1, (this.nk.E / 2 + 1.5) / R), k = z > this.H - this.rs ? 1 - (1 - e) * (z - this.H + this.rs) / this.rs : 1; return [(b > R * .999 ? R : lo) * k, b * k, 0];
+  }
+  par(z) { if (this.tube) return this.tubePar(z); if (this.domed) { const [c, r] = this.lobe(z); return [c, r, c + .02 * this.W]; } const w = this.w(z); if (this.ty === 'fluted') return [(1 - this.k) * w, this.k * w, (1 - this.k) * w + .01 * w]; return [w, w * this.dr, Math.min((this.sec.corner_ratio || .12) * 2 * w, w * this.dr * .98)]; }
   rho(z, th, ins = 0) {   // 극좌표 반지름
     const [a, b, c] = this.par(z);
     if (this.ty === 'fluted') { const st = 2 * PI / this.n, q = th - Math.round(th / st) * st, r = b - ins, s = a * sin(q); let v = Math.max(c - ins, .05); if (r > Math.abs(s)) v = Math.max(v, a * cos(q) + sqrt(r * r - s * s)); return v; }
     const w = Math.max(a - ins, .05), d = Math.max(b - ins, .05); if (this.ty === 'round') return w;
-    const cx = Math.abs(cos(th)), sy = Math.abs(sin(th)); if (this.ty === 'oval') return w * d / sqrt((d * cx) ** 2 + (w * sy) ** 2);
+    const cx = Math.abs(cos(th)), sy = Math.abs(sin(th)); if (this.ty === 'oval' || this.tube) return w * d / sqrt((d * cx) ** 2 + (w * sy) ** 2);
     const r = Math.max(Math.min(c - ins, w, d), .01), t = Math.min(cx > 1e-9 ? w / cx : 1e9, sy > 1e-9 ? d / sy : 1e9), X = t * cx, Y = t * sy; if (X <= w - r || Y <= d - r) return t;
     const px = w - r, py = d - r, B = px * cx + py * sy; return B + sqrt(Math.max(0, B * B - (px * px + py * py - r * r)));
   }
-  irho(z, th) { const q = Math.min(1, Math.max(0, z / this.H * 2 - .5)), z2 = Math.min(Math.max(z - this.tb + q * (this.t + this.tb), .01), this.H);   // 아래는 바닥, 위는 어깨 두께. 가운데서 이어서 단차 없음
+  irho(z, th) { if (this.tube) return this.rho(z, th, this.t); const q = Math.min(1, Math.max(0, z / this.H * 2 - .5)), z2 = Math.min(Math.max(z - this.tb + q * (this.t + this.tb), .01), this.H);   // 아래는 바닥, 위는 어깨 두께. 가운데서 이어서 단차 없음
     return Math.min(this.rho(z, th, this.t), this.rho(z2, th, this.t)); }
   ring(z, inner, M = this.M) { const o = []; for (let i = 0; i < M; i++) { const t = 2 * PI * i / M, r = inner ? this.irho(z, t) : this.rho(z, t); o.push([r * cos(t), r * sin(t)]); } return o; }
   ext(z) { const [a, b] = this.par(z); if (this.ty !== 'fluted') return [a, b]; let x = 0, y = 0; for (const p of this.ring(z)) { x = Math.max(x, p[0]); y = Math.max(y, p[1]); } return [x, y]; }
   zs(n = 70) { const H = this.H, e = Math.min(.2, 8 / H), m = Math.floor(n / 3), s = new Set(); for (let i = 0; i <= n; i++) s.add(H * i / n); for (let i = 0; i < m; i++) { s.add(H * e * (i / m) ** 2); s.add(H - H * e * (i / m) ** 2); } return [...s].sort((a, b) => a - b); }
   get ztop() { return this.H + this.ringH + this.nk.H; }
   pushR() { return Math.min(13 / 45 * this.W, this.W * this.dr * .32); }
-  iarea(z) { const M = this.ty === 'fluted' ? this.n * 12 : this.ty === 'round' ? 8 : 90; if (this.ty === 'round') return PI * this.irho(z, 0) ** 2; let s = 0; for (let i = 0; i < M; i++) s += this.irho(z, 2 * PI * i / M) ** 2; return s * PI / M; }
+  iarea(z) { if (this.tube) { const [a, b] = this.par(z); return PI * Math.max(a - this.t, .05) * Math.max(b - this.t, .05); } const M = this.ty === 'fluted' ? this.n * 12 : this.ty === 'round' ? 8 : 90; if (this.ty === 'round') return PI * this.irho(z, 0) ** 2; let s = 0; for (let i = 0; i < M; i++) s += this.irho(z, 2 * PI * i / M) ** 2; return s * PI / M; }
   volume(up) {
     const lo = this.tb, hi = this.H - this.t, top = up ? Math.min(hi, up) : hi; let v = 0; const n = 60;
     if (top > lo) { const h = (top - lo) / n; for (let i = 0; i <= n; i++) v += this.iarea(lo + h * i) * (i % n ? h : h / 2); }
@@ -102,13 +108,14 @@ class Body {
     return v / 1000;
   }
   undercut() {
+    if (this.tube) return 0;
     let best = 0;
     for (const f of [.1, .3, .5, .7]) { const P = this.ring(this.H * f).filter(p => p[1] >= -1e-9 && p[0] > -1e-9), D = this.ext(this.H * f)[1]; let mn = 1e9;
       for (let i = 1; i < 200; i++) { const y = D * i / 200; let x = -1; for (let j = 1; j < P.length; j++) { const a = P[j - 1], b = P[j]; if ((a[1] - y) * (b[1] - y) <= 0 && a[1] !== b[1]) x = Math.max(x, a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1])); } if (x < 0) break; best = Math.max(best, x - mn); mn = Math.min(mn, x); } }
     return best > .03 ? best : 0;
   }
 }
-const STACK = {mist: [['칼라', .46, .30], ['슬리브', .34, .07], ['버튼', .31, .19]], lotion: [['칼라', .5, .3], ['목', .2, .2], ['펌프 헤드', .36, .16]], cap: [['캡', .5, .4]], dropper: [['칼라', .46, .36], ['고무 벌브', .3, .55]], trigger: [['칼라', .5, .32], ['몸통', .36, .7]]};
+const STACK = {mist: [['칼라', .46, .30], ['슬리브', .34, .07], ['버튼', .31, .19]], lotion: [['칼라', .5, .3], ['목', .2, .2], ['펌프 헤드', .36, .16]], cap: [['캡', .5, .4]], flip: [['원터치 캡', .5, .42]], foam: [['칼라', .72, .3], ['목', .26, .14], ['펌프 헤드', .52, .24]], jar: [['뚜껑', .98, .34]], tube: [['캡', .6, .3]], dropper: [['칼라', .46, .36], ['고무 벌브', .3, .55]], trigger: [['칼라', .5, .32], ['몸통', .36, .7]]};
 class Model {
   constructor(sp) {
     const b = sp.body, sz = sp.size || {}, W0 = +sz.width_mm || 0, H0 = +sz.height_mm || 0, hr = b.height_ratio, self = this;
@@ -120,6 +127,7 @@ class Model {
     if (!(W0 && H0) && (W0 || H0) && Math.abs(this.H / this.W / hr - 1) > .06) this.warn.push({t: `정한 치수를 지키느라 높이/폭 비율이 사진 ${hr.toFixed(2)}에서 ${(this.H / this.W).toFixed(2)}로 바뀌었어요.`});
     let lo = this.b.tb, hi = this.b.ztop; for (let i = 0; i < 16; i++) { const z = (lo + hi) / 2; if (this.b.volume(z) < this.fill) lo = z; else hi = z; } this.zfill = lo;
     const L = sp.limits || {}; if (+L.max_width_mm && this.W > +L.max_width_mm) this.warn.push({bad: 1, t: `최대 폭이 ${this.W}mm라 제한 ${L.max_width_mm}mm를 넘어요.`}); if (+L.max_total_height_mm && this.top > +L.max_total_height_mm) this.warn.push({bad: 1, t: `전체 높이가 ${this.top.toFixed(1)}mm라 제한 ${L.max_total_height_mm}mm를 넘어요.`});
+    { const top = 2 * this.b.par(Math.max(this.b.rb, this.H - this.b.rs - .1))[0] * (this.b.domed ? 1.4 : 1); if (this.nk.T > (this.b.tube ? this.W * 2 / PI : top) + .3 && !this.b.domed) this.warn.push({bad: 1, t: `입구(${this.nk.T}mm)가 본체 위쪽 폭(${(this.b.tube ? this.W * 2 / PI : top).toFixed(1)}mm)보다 커요. 넥 규격을 작게 하거나 본체를 키워 주세요.`}); }
     this.warn.push(...this._w); this.uc = this.b.undercut(); this.doLoop(); this.shapes();
   }
   make(W, H) {

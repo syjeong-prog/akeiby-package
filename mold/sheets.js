@@ -28,7 +28,7 @@ class Pg {
   line(a, b) { this.pl([a, b]); }
   circ(x, y, r) { const k = .5523 * r; this.put([0, x + r, y, 2, x + r, y + k, x + k, y + r, x, y + r, 2, x - k, y + r, x - r, y + k, x - r, y, 2, x - r, y - k, x - k, y - r, x, y - r, 2, x + k, y - r, x + r, y - k, x + r, y, 3], true); }
   rect(x, y, w, h, fill) { this.pl([[x, y], [x + w, y], [x + w, y + h], [x, y + h]], true, fill); }
-  img(src, x, y, w, h, crop) { this.c.push({img: src, x, y, w, h, crop: crop || [0, 0, src.w, src.h]}); }
+  img(src, x, y, w, h, crop, turn) { this.c.push({img: src, x, y, w, h, turn, crop: crop || [0, 0, src.w, src.h]}); }
   text(x, y, t, z = 2.6, o = {}) {
     const f = o.f || 'R', w = tw(t, z, f), dx = o.a === 'c' ? -w / 2 : o.a === 'r' ? -w : 0, r = o.rot ? 1 : 0, p = []; t = String(t);
     if (r ? false : (x + dx < 3 || x + dx + w > 417 || y < 2)) this.prob.push('도면 틀을 벗어난 글자가 있어요: ' + t);
@@ -59,11 +59,11 @@ class View {
   hd(u1, u2, v, off, t, z = 4.7) { const a = this.p(u1, v), b = this.p(u2, v), y = a[1] + off, s = off > 0 ? 1 : -1; this.c.st(.11, MG); [a, b].forEach(p => this.c.line([p[0], p[1] + s], [p[0], y + s * 1.3])); this.c.dim(a[0], b[0], y, t, z, false); }
   vd(v1, v2, x, t, u1 = 0, u2 = u1, z = 4.7) { const a = this.p(u1, v1), b = this.p(u2, v2), s = x > a[0] ? 1 : -1; this.c.st(.11, MG); [a, b].forEach(p => this.c.line([p[0] + s, p[1]], [x + s * 1.3, p[1]])); this.c.dim(a[1], b[1], x, t, z, true); }
 }
-const NM = {mist: '스프레이', lotion: '펌프', cap: '캡', dropper: '스포이드', trigger: '트리거'};
+const NM = {mist: '스프레이', lotion: '펌프', foam: '거품 펌프', cap: '캡', flip: '원터치 캡', jar: '뚜껑', tube: '캡', dropper: '스포이드', trigger: '트리거'};
 const PW = 420, PH = 297;   // A3 가로
 const cm = v => v >= 9.95 ? String(+(Math.round(v * 2) / 20).toFixed(2)) + 'cm' : String(+v.toFixed(1)) + 'mm';
 function make(m, sp, photo) {
-  const b = m.b, V = m.valleys(), kr = m.lp && sp.loop.keyring !== false, KD = +(sp.loop || {}).ring_od_mm || 23, cn = NM[m.ct], nk = m.nk, name = sp.product_name || '용기', cl = sp.closure || {}, spout = m.ct === 'lotion' || m.ct === 'trigger', SL = spout ? (cl.spout_ratio || .5) * m.W : 0, FL = [0, 0, 0, .045], LW = .3, rect = m.b.dr < .999, sym = rect ? '' : 'Ø', out = [];
+  const b = m.b, V = m.valleys(), kr = m.lp && sp.loop.keyring !== false, KD = +(sp.loop || {}).ring_od_mm || 23, cn = NM[m.ct], nk = m.nk, name = sp.product_name || '용기', cl = sp.closure || {}, spout = ['lotion', 'trigger', 'foam'].includes(m.ct), tube = b.tube, turn = !!sp.photo_turn, SL = spout ? (cl.spout_ratio || .5) * m.W : 0, FL = [0, 0, 0, .045], LW = .3, rect = m.b.dr < .999, sym = rect ? '' : 'Ø', out = [];
   const page = title => { const c = new Pg(); let z = 8; const l = sp.brand || name; while (tw(l, z, 'B') > 150 && z > 4) z -= .2; c.text(15, 189, l, z, {f: 'B'}); c.text(282, 189.5, title, 7, {a: 'r'}); c.st(.35); c.line([5, 183], [292, 183]); if (out.length) c.grow(Math.SQRT2); out.push(c); return c; };
   const cap = (c, x, y, t, u) => { c.text(x, y, t, 5.6, {a: 'c'}); if (u) c.text(x, y - 7.5, u, 5, {a: 'c', col: MG}); };
   /* 치수: 얇은 핑크 선 + 양 끝 막대. y0/x0 = 물체 쪽 시작점 */
@@ -76,6 +76,7 @@ function make(m, sp, photo) {
   const closure = v => {
     m.parts.forEach(([, d, h, z]) => { const r = Math.min(.8, h * .2, d * .1), a = d / 2, P = [[-a, z], [a, z]]; for (let i = 0; i <= 8; i++) P.push([a - r + r * cos(i * PI / 16), z + h - r + r * sin(i * PI / 16)]); for (let i = 0; i <= 8; i++) P.push([-a + r - r * sin(i * PI / 16), z + h - r + r * cos(i * PI / 16)]); v.shape([P], LW, K, FL); });
     const [, d, h, z] = m.parts[m.parts.length - 1]; if (m.ct === 'mist') { const R = Math.min(1.3, h * .2), q = v.p(d * .26, z + h * .55); v.c.st(.25); v.c.circ(q[0], q[1], R * v.k); v.c.circ(q[0], q[1], R * .27 * v.k); }
+    if (m.ct === 'flip' || m.ct === 'tube') { const q = z + h * .7, g = d * .16; v.lines([[[-d / 2, q], [d / 2, q]], [[-g, q], [-g * .7, q - h * .07], [g * .7, q - h * .07], [g, q]]], .25); }   // 여닫는 선과 손톱 홈
     if (spout) { const t = Math.max(3, h * .35); v.shape([[[-d / 2, z + h - t * .3], [-SL, z + h - t * .55], [-SL - .5, z + h - t * 1.5], [-SL + 1.5, z + h - t * 1.5], [-d / 2, z + h - t * 1.25]]], LW, K, FL); }
   };
   const ringAt = (v, lx, lz) => {
@@ -87,7 +88,7 @@ function make(m, sp, photo) {
   {
     let yb = 46; const c = page('용기 디자인'), hh = 112, W2 = m.W / 2, A = sp.anchor, notes = 200; let x = m.oc ? 34 : 76, lift = 0;
     const shot = (im, r, bx, w0, w1, top, tl) => {   // r: 자를 영역(px), bx: 치수 기준 px
-      const k = Math.min(hh / (r[3] - r[1]), 62 / (r[2] - r[0])), w = (r[2] - r[0]) * k, h = (r[3] - r[1]) * k; if (!lift) lift = yb += (hh - h) * .45; c.img(im, x, yb, w, h, r); const X = p => x + (p - r[0]) * k, Y = p => yb + (r[3] - p) * k; U(c, Y(bx[1]), Y(bx[2]), x - 5, x - 1, x - 1, tl, true); H(c, X(w0), X(w1), yb - 5, yb - 1, yb - 1, cm(m.W), true); return [w, h, X, Y];
+      const k = Math.min(hh / (r[3] - r[1]), 62 / (r[2] - r[0])), w = (r[2] - r[0]) * k, h = (r[3] - r[1]) * k; if (!lift) lift = yb += (hh - h) * .45; c.img(im, x, yb, w, h, r, turn); const X = p => turn ? x + (r[2] - p) * k : x + (p - r[0]) * k, Y = p => turn ? yb + (p - r[1]) * k : yb + (r[3] - p) * k; U(c, Y(bx[1]), Y(bx[2]), x - 5, x - 1, x - 1, tl, true); H(c, X(w0), X(w1), yb - 5, yb - 1, yb - 1, cm(m.W), true); return [w, h, X, Y];
     };
     const draw = (closed, tl, t) => { const rx = kr ? m.lx + KD : m.lp ? m.lx + m.ro : W2, k = Math.min(hh / t, 66 / (W2 + rx)); if (!lift) lift = yb += (hh - t * k) * .45; const v = new View(c, x + W2 * k, yb, k); body(v); if (closed) v.shape(m.cap, LW, K, [0, 0, 0, .02]); else closure(v); if (kr) ringAt(v, m.lx, m.lz); U(c, yb, yb + t * k, x - 5, x - 1, v.x - (closed ? m.cod / 2 : m.parts[m.parts.length - 1][1] / 2) * k - 1, cm(t), true); H(c, x, x + 2 * W2 * k, yb - 5, yb - 1, yb - 1, cm(m.W), true); return [(W2 + rx) * k, W2 * k]; };
     const two = m.oc; let r;
@@ -98,7 +99,7 @@ function make(m, sp, photo) {
   }
   out[0].grow(Math.SQRT2);
   const f = x => String(+x.toFixed(1)), E = nk.E / 2, W2 = m.W / 2, ex = m.lp ? Math.max(W2, m.lx + m.ro) : W2, Zt = b.ztop, rr = m.oc ? m.rr : E, title = (c, x, y, t) => c.text(x, y, t, 6.4, {a: 'c'}), le = +cl.max_height_mm ? ' 이하' : '', CB = 252;
-  const plan = (c, x, y, k, bottom) => { const sec = m.secs.reduce((a, s) => Geom.area(s.p) > Geom.area(a.p) ? s : a), zz = Math.min(Math.max(sec.z, .001), m.H - .001), v = new View(c, x, y, k), r0 = rr; v.shape([sec.p], .35, K, FL); if (m.lp) v.shape(box(Math.max(m.lminx, r0), -m.lth / 2, m.lx + m.ro, m.lth / 2), .3, K, WH); if (b.ty === 'fluted') { c.st(.25); for (let j = 0; j < b.n; j++) { const a = (2 * j + 1) * PI / b.n, q = b.rho(zz, a); c.line(v.p(r0 * cos(a), r0 * sin(a)), v.p(q * cos(a), q * sin(a))); } } c.st(.3); [r0, E, nk.I / 2].forEach(r => c.circ(x, y, r * k)); v.cl([-W2, 0], [ex, 0], 3); v.cl([0, -m.D / 2], [0, m.D / 2], 3); return v; };
+  const plan = (c, x, y, k, bottom) => { const sec = m.secs.reduce((a, s) => Geom.area(s.p) > Geom.area(a.p) ? s : a), zz = Math.min(Math.max(sec.z, .001), m.H - .001), v = new View(c, x, y, k), r0 = rr; if (tube) v.shape(box(-W2, -.6, W2, .6), .3, K, FL); v.shape([sec.p], .35, K, FL); if (m.lp) v.shape(box(Math.max(m.lminx, r0), -m.lth / 2, m.lx + m.ro, m.lth / 2), .3, K, WH); if (b.ty === 'fluted') { c.st(.25); for (let j = 0; j < b.n; j++) { const a = (2 * j + 1) * PI / b.n, q = b.rho(zz, a); c.line(v.p(r0 * cos(a), r0 * sin(a)), v.p(q * cos(a), q * sin(a))); } } c.st(.3); [r0, E, nk.I / 2].forEach(r => c.circ(x, y, r * k)); v.cl([-W2, 0], [ex, 0], 3); v.cl([0, -m.D / 2], [0, m.D / 2], 3); return v; };
   /* 2. 조립도 */
   {
     const c = page('조립도 (단위 mm)'), n = m.oc ? 2 : 1, rx = kr ? m.lx + KD : ex, pad = 48, k = Math.min(168 / m.top, (384 - n * pad) / (n * (Math.max(W2, SL) + rx)), 6), L = Math.max(W2, SL), each = (L + rx) * k + pad, y0 = 52 + (168 - m.top * k) * .4, x0 = 18 + (384 - n * each) / 2; let i = 0, v, X, lx;
@@ -110,12 +111,12 @@ function make(m, sp, photo) {
   /* 3. 본체 */
   {
     const c = page('본체 (단위 mm)'), Dp = m.D / 2, sw = k => rect ? 2 * Dp * k + 16 : 0; let k = 6, pk; for (; k > .1; k -= .02) { pk = Math.min(k * .8, 86 / (2 * Dp), 96 / (W2 + ex)); if (Zt * k <= 160 && (W2 + ex) * 2 * k + sw(k) + (W2 + ex) * pk + 132 <= 396) break; }
-    const y0 = 52 + (160 - Zt * k) * .4, x1 = 44 + W2 * k; let v = new View(c, x1, y0, k); body(v); neck(v); v.cl([0, 0], [0, Zt]); let L = x1 - W2 * k; v.vd(0, m.H, L - 9, f(m.H), -W2, -rr); v.vd(0, Zt, L - 20, f(Zt), -W2, -E); v.hd(-W2, W2, 0, -11, sym + f(m.W)); v.hd(-nk.T / 2, nk.T / 2, Zt - .8, 9, 'Ø' + f(nk.T)); title(c, x1, y0 - 26, '정면');
-    const zs = m.H - (b.domed ? b.rt : b.rs), ws = b.ext(zs)[0]; if (m.W - ws * 2 > 1) { c.st(.13, MG, [2, 1.4]); c.line(v.p(-ws, zs), v.p(ws, zs)); const q = v.p(0, zs); c.text(q[0], q[1] + 1.5, sym + f(ws * 2), 4.7, {a: 'c', col: MG, bg: FL}); }
+    const y0 = 52 + (160 - Zt * k) * .4, x1 = 44 + W2 * k; let v = new View(c, x1, y0, k); const v0 = v; body(v); if (tube) v.lines([[[-W2, b.tb], [W2, b.tb]]], .2); neck(v); v.cl([0, 0], [0, Zt]); let L = x1 - W2 * k; v.vd(0, m.H, L - 9, f(m.H), -W2, -rr); v.vd(0, Zt, L - 20, f(Zt), -W2, -E); v.hd(-W2, W2, 0, -11, sym + f(m.W)); v.hd(-nk.T / 2, nk.T / 2, Zt - .8, 9, 'Ø' + f(nk.T)); title(c, x1, y0 - 26, '정면');
+    const zs = m.H - (b.domed ? b.rt : b.rs), ws = b.ext(zs)[0]; if (m.W - ws * 2 > 1) { c.st(.13, MG, [2, 1.4]); c.line(v.p(-ws, zs), v.p(ws, zs)); const q = v.p(0, zs); c.text(q[0], q[1] + 1.5, (tube ? 'Ø' : sym) + f(ws * 2), 4.7, {a: 'c', col: MG, bg: FL}); }
     const x2 = x1 + ex * k + 26 + W2 * k; v = new View(c, x2, y0, k); v.hatch(m.cut, 1.6); v.shape(m.cut, .5); v.cl([0, 0], [0, Zt]); v.hd(-nk.I / 2, nk.I / 2, Zt, 8, 'Ø' + f(nk.I)); v.vd(m.z0, Zt, x2 - Math.max(nk.T / 2 + 2, rr) * k - 4, f(nk.H), -rr, -E); title(c, x2, y0 - 26, '단면'); const zw = m.H * .5, RX = x2 + ex * k + 6; c.leader(v.p(b.rho(zw, 0) - b.t / 2, zw), [RX, y0 + zw * k], ['두께 ' + f(b.t)]); if (b.push) c.leader(v.p(0, b.push), [x2 + W2 * k * .55, y0 - 12], ['오목 ' + f(b.push)]);
     if (m.lp) { c.leader(v.p(m.lx - m.ri * .7, m.lz + m.ri * .7), [RX, y0 + m.lz * k + 18], ['구멍 Ø' + f(2 * m.ri)]); c.leader(v.p(m.lx + m.ro, m.lz), [RX, y0 + m.lz * k + 7], ['고리 두께 ' + f(m.lth)]); }
-    let xe = RX + 32; if (rect) { const x3 = xe + Dp * k; v = new View(c, x3, y0, k); v.shape(m.side, .4, K, FL); neck(v); v.cl([0, 0], [0, Zt]); v.hd(-Dp, Dp, 0, -11, f(m.D)); title(c, x3, y0 - 26, '측면'); xe = x3 + Dp * k + 14; }
-    const px = Math.min(xe + W2 * pk + 4, 410 - ex * pk), h = Dp * pk, py = CB - 14 - h, by = 48 + h; plan(c, px, py, pk); title(c, px, py - h - 9, '윗면'); const zb = m.H * .5, O = [b.ring(zb)], S2 = diff(O, [b.ring(zb, true)]), [w2, d2] = b.ext(zb); v = new View(c, px, by, pk); v.hatch(S2, 1.5); v.shape(S2, .45); v.cl([-w2, 0], [w2, 0], 3); v.cl([0, -d2], [0, d2], 3); if (b.ty === 'fluted') c.text(px, by - 1.4, `볼륨 ${b.n}개`, 4.7, {a: 'c', col: MG, bg: 1}); title(c, px, y0 - 26, '가운데 단면');
+    let xe = RX + 32; if (rect) { const x3 = xe + Dp * k; v = new View(c, x3, y0, k); v.shape(m.side, .4, K, FL); neck(v); v.cl([0, 0], [0, Zt]); v.hd(-Dp, Dp, 0, -11, (tube ? 'Ø' : '') + f(m.D)); title(c, x3, y0 - 26, '측면'); xe = x3 + Dp * k + 14; }
+    const px = Math.min(xe + W2 * pk + 4, 410 - ex * pk), h = Dp * pk, py = CB - 14 - h, by = 48 + h; plan(c, px, py, pk); title(c, px, py - h - 9, '윗면'); const zb = m.H * .5, O = [b.ring(zb)], S2 = diff(O, [b.ring(zb, true)]), [w2, d2] = b.ext(zb); v = new View(c, px, by, pk); v.hatch(S2, 1.5); v.shape(S2, .45); v.cl([-w2, 0], [w2, 0], 3); v.cl([0, -d2], [0, d2], 3); if (b.ty === 'fluted') c.text(px, by - 1.4, `볼륨 ${b.n}개`, 4.7, {a: 'c', col: MG, bg: 1}); title(c, px, Math.min(y0 - 26, by - d2 * pk - 9), '가운데 단면'); if (tube) c.leader(v0.p(0, b.tb / 2), [x1 + W2 * k * .62, y0 - 17], ['접합 ' + f(b.tb)]);
   }
   /* 4. 캡, 마개, 고리 */
   {
@@ -133,7 +134,7 @@ function make(m, sp, photo) {
 const rgb = ([c, m, y, k]) => m === 1 && !c && !y ? '#ec008c' : `rgb(${[c, m, y].map(v => Math.round(255 * (1 - v) * (1 - k))).join()})`;
 function paint(x, pg, s, bg = true) {   // s: px per mm
   x.save(); if (bg) { x.fillStyle = '#fff'; x.fillRect(0, 0, PW * s, PH * s); } x.translate(0, PH * s); x.scale(s, -s); x.lineCap = x.lineJoin = 'round';
-  for (const c of pg.c) { if (c.img) { x.save(); x.translate(c.x, c.y + c.h); x.scale(1, -1); const r = c.crop; x.drawImage(c.img.el, r[0], r[1], r[2] - r[0], r[3] - r[1], 0, 0, c.w, c.h); x.restore(); continue; }
+  for (const c of pg.c) { if (c.img) { x.save(); if (c.turn) { x.translate(c.x + c.w, c.y); x.scale(-1, 1); } else { x.translate(c.x, c.y + c.h); x.scale(1, -1); } const r = c.crop; x.drawImage(c.img.el, r[0], r[1], r[2] - r[0], r[3] - r[1], 0, 0, c.w, c.h); x.restore(); continue; }
     x.beginPath(); const p = c.p; for (let i = 0; i < p.length;) { const k = p[i++]; if (k === 0) { x.moveTo(p[i], p[i + 1]); i += 2; } else if (k === 1) { x.lineTo(p[i], p[i + 1]); i += 2; } else if (k === 2) { x.bezierCurveTo(p[i], p[i + 1], p[i + 2], p[i + 3], p[i + 4], p[i + 5]); i += 6; } else x.closePath(); }
     if (c.f) { x.fillStyle = rgb(c.f); x.fill(c.eo ? 'evenodd' : 'nonzero'); } if (c.s) { x.strokeStyle = rgb(c.s.c); x.lineWidth = Math.max(c.s.w, .55 / s); x.setLineDash(c.s.d || []); x.stroke(); } }
   x.restore();
@@ -144,7 +145,7 @@ async function zip(u8) { if (typeof CompressionStream === 'undefined') return nu
 const n3 = v => +v.toFixed(3);
 function stream(pg, ox, oy) {
   const o = ['q', n3(72 / 25.4) + ' 0 0 ' + n3(72 / 25.4) + ` ${n3(ox * 72 / 25.4)} ${n3(oy * 72 / 25.4)} cm 1 J 1 j`]; let ls = '';
-  for (const c of pg.c) { if (c.img) { const r = c.crop, a = c.w / (r[2] - r[0]), W = c.img.w * a, H = c.img.h * a; o.push(`q ${n3(c.x)} ${n3(c.y)} ${n3(c.w)} ${n3(c.h)} re W n ${n3(W)} 0 0 ${n3(H)} ${n3(c.x - r[0] * a)} ${n3(c.y + c.h - H + r[1] * a)} cm /Im0 Do Q`); continue; }
+  for (const c of pg.c) { if (c.img) { const r = c.crop, a = c.w / (r[2] - r[0]), W = c.img.w * a, H = c.img.h * a; o.push(`q ${n3(c.x)} ${n3(c.y)} ${n3(c.w)} ${n3(c.h)} re W n ${c.turn ? `${n3(-W)} 0 0 ${n3(-H)} ${n3(c.x + c.w + r[0] * a)} ${n3(c.y + H - r[1] * a)}` : `${n3(W)} 0 0 ${n3(H)} ${n3(c.x - r[0] * a)} ${n3(c.y + c.h - H + r[1] * a)}`} cm /Im0 Do Q`); continue; }
     if (c.s) { const k = `${n3(c.s.w)} w ${c.s.c.join(' ')} K [${(c.s.d || []).join(' ')}] 0 d`; if (k !== ls) o.push(ls = k); } if (c.f) o.push(c.f.join(' ') + ' k');
     const p = c.p, q = []; for (let i = 0; i < p.length;) { const k = p[i++]; if (k < 2) { q.push(n3(p[i]), n3(p[i + 1]), k ? 'l' : 'm'); i += 2; } else if (k === 2) { for (let j = 0; j < 6; j++) q.push(n3(p[i + j])); q.push('c'); i += 6; } else q.push('h'); }
     q.push(c.f && c.s ? (c.eo ? 'B*' : 'B') : c.f ? (c.eo ? 'f*' : 'f') : 'S'); o.push(q.join(' ')); }
