@@ -79,10 +79,11 @@ function analyze(g0,hint){
   const merge=(arr,key,a,b)=>{const m=[];arr.sort((p,q)=>(Math.abs(p[key]-q[key])<tol?0:p[key]-q[key])||(p.crease-q.crease)||p[a]-q[a]);for(const s of arr){const l=m[m.length-1];if(l&&Math.abs(l[key]-s[key])<tol&&l.red===!!s.crease&&(s[a]<l[b]-0.05||(s[a]>l[b]+0.05&&s[a]<=l[b]+6))){l[b]=Math.max(l[b],s[b]);}else m.push({...s,red:!!s.crease});}return m;};
   let VM=merge(V,'x','y0','y1'),HM=merge(Hs,'y','x0','x1');
   // drop a frame drawn around the whole sheet (page border / title block)
+  // 진짜 테두리는 끝에서 끝까지 이어짐. 길쭉한 상자의 풀칠 날개·바깥 옆면 선(전체의 88~91%)은 테두리가 아님
   const allX=L.flatMap(s=>[s.x1,s.x2]),allY=L.flatMap(s=>[s.y1,s.y2]);
   const fx0=Math.min(...allX),fx1=Math.max(...allX),fy0=Math.min(...allY),fy1=Math.max(...allY);
-  const isFrameV=v=>(Math.abs(v.x-fx0)<1||Math.abs(v.x-fx1)<1)&&v.y1-v.y0>(fy1-fy0)*0.8;
-  const isFrameH=h=>(Math.abs(h.y-fy0)<1||Math.abs(h.y-fy1)<1)&&h.x1-h.x0>(fx1-fx0)*0.8;
+  const isFrameV=v=>(Math.abs(v.x-fx0)<1||Math.abs(v.x-fx1)<1)&&v.y1-v.y0>(fy1-fy0)*0.97;
+  const isFrameH=h=>(Math.abs(h.y-fy0)<1||Math.abs(h.y-fy1)<1)&&h.x1-h.x0>(fx1-fx0)*0.97;
   const frame=VM.filter(isFrameV).length>=2||HM.filter(isFrameH).length>=2;
   if(frame){VM=VM.filter(v=>!isFrameV(v));HM=HM.filter(h=>!isFrameH(h));}
   const inFrame=p=>!frame||(p[0]>fx0+1&&p[0]<fx1-1&&p[1]>fy0+1&&p[1]<fy1-1);
@@ -167,8 +168,28 @@ function analyze(g0,hint){
   const bottom=botOn&&botOn.below>Dd*0.8?{x0:botOn.x0,x1:botOn.x1,y0:bot,y1:bot+Dd,on:botOn.role}:null;
   return {segs:g.segs,magMode,warn,W:Wd,D:Dd,H,top,bot,cols,lid,bottom,bbox,pageW:g.pageW,pageH:g.pageH};
 }
+// 눕혀 그린 칼선(접는 선이 가로): 시계 방향으로 90° 세운 도형
+function rotateGeom(g){return {pageW:g.pageH,pageH:g.pageW,segs:g.segs.map(s=>({...s,p:s.p.map(([x,y])=>[g.pageH-y,x])}))};}
+// 넓은 면·옆면이 번갈아 4개 (풀칠 날개 칸이 하나 더 있어도 됨)
+function isWrap(a){const w=a.cols.map(c=>c.w);if(w.length<4||w.length>5)return false;for(let i=0;i+3<w.length;i++)if(Math.abs(w[i]-w[i+2])<3&&Math.abs(w[i+1]-w[i+3])<3)return true;return false;}
+// 그대로는 면 4개가 안 나오고 세웠을 때만 나오면 누운 칼선
+function isLying(g){try{if(isWrap(analyze(g)))return false;}catch(e){}try{return isWrap(analyze(rotateGeom(g)));}catch(e){return false;}}
+// 파일명 치수 순서가 달라도(예: 355×25×10) 같은 세 숫자면 실측 순서로 맞춤
+function matchHint(h,a){if(!h)return h;const k=['W','D','H'],s=o=>k.map(x=>o[x]).sort((p,q)=>p-q),x=s(h),y=s(a);return x.every((v,i)=>Math.abs(v-y[i])<=2)?{W:a.W,D:a.D,H:a.H}:h;}
+// PDF 첫 쪽 내용을 시계 방향으로 90° 돌려 다시 저장 (인쇄 파일에 들어가는 칼선도 같이 서야 함)
+async function rotatePdf(PDFLib,bytes){
+  const doc=await PDFLib.PDFDocument.load(bytes),pg=doc.getPage(0),b=pg.getCropBox();
+  const r=(((pg.getRotation().angle+90)%360)+360)%360,{x,y,width:w,height:h}=b;
+  const m=r===90?[0,-1,1,0,-y,x+w]:r===180?[-1,0,0,-1,x+w,y+h]:r===270?[0,1,-1,0,y+h,-x]:[1,0,0,1,-x,-y];
+  const W=r%180?h:w,H=r%180?w:h,cx=doc.context;
+  const st=cx.register(cx.contentStream([PDFLib.pushGraphicsState(),PDFLib.concatTransformationMatrix(...m)])),en=cx.register(cx.contentStream([PDFLib.popGraphicsState()]));
+  pg.node.normalize();pg.node.wrapContentStreams(st,en);
+  pg.setRotation(PDFLib.degrees(0));
+  pg.setMediaBox(0,0,W,H);pg.setCropBox(0,0,W,H);pg.setBleedBox(0,0,W,H);pg.setTrimBox(0,0,W,H);pg.setArtBox(0,0,W,H);
+  return doc.save();
+}
 function median(a){const s=a.slice().sort((x,y)=>x-y);return s.length?s[Math.floor(s.length/2)]:0;}
 function dimsFromName(n){const m=/(\d+(?:\.\d+)?)\s*[x×*_\-]\s*(\d+(?:\.\d+)?)\s*[x×*_\-]\s*(\d+(?:\.\d+)?)\s*mm/i.exec(n||'');return m?{W:+m[1],D:+m[2],H:+m[3]}:null;}
-const api={readDieline,analyze,dimsFromName,isRed,isMag};
+const api={readDieline,analyze,isLying,matchHint,rotatePdf,dimsFromName,isRed,isMag};
 if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
 })(this);

@@ -99,18 +99,25 @@ for (const [el, fn] of [[drop, f => loadDie(f)], [$('dropPp'), f => loadDeck(f)]
   el.ondrop = e => { e.preventDefault(); el.classList.remove('on'); const f = e.dataTransfer.files[0]; if (f) fn(f); };
 }
 async function loadDie(f) { await setDie(f.name, new Uint8Array(await f.arrayBuffer()), true); }
-async function setDie(name, bytes, auto) {
+async function setDie(name, bytes, auto, turn) {
   if (!ready) { toast('준비 중이에요. 잠시 뒤 다시 시도해 주세요.'); return; }
   try {
     S.file = { name, bytes };
     S.g = await Dieline.readDieline(pdfjsLib, bytes.slice());
-    S.a = Dieline.analyze(S.g, Dieline.dimsFromName(name)); S.a.safeOv = S.safeOv || null;
+    let hint = Dieline.dimsFromName(name), turned = false;
+    // 눕혀 그린 칼선은 세워서 작업 (저장해 둔 작업을 열 때는 배치가 어긋나지 않게 그대로)
+    if (turn || (auto && Dieline.isLying(S.g))) {
+      bytes = await Dieline.rotatePdf(PDFLib, bytes.slice()); S.file = { name, bytes };
+      S.g = await Dieline.readDieline(pdfjsLib, bytes.slice()); turned = true;
+      hint = Dieline.matchHint(hint, Dieline.analyze(S.g));
+    }
+    S.a = Dieline.analyze(S.g, hint); S.a.safeOv = S.safeOv || null;
     if (!S.a.cols.length) throw new Error('면을 찾지 못했어요');
     dieInfo();
     $('empty').style.display = 'none'; $('tools').hidden = false; $('zoomui').hidden = false;
     ['bAuto', 'bSync', 'bPdf', 'bAi', 'bPng', 'bSave'].forEach(i => $(i).disabled = false);
     fit();
-    if (auto) { autoLayout(); toast(S.a.warn && S.a.warn.scaled ? `칼선이 실제 크기의 ${Math.round(100 / S.a.warn.scaled)}%로 줄어 있어요. 100% 크기로 다시 저장해 넣어 주세요` : '칼선에 맞춰 자동 배치했어요 (되돌리기: ↶)', S.a.warn && S.a.warn.scaled ? 7000 : 3500); }
+    if (auto) { autoLayout(); toast(S.a.warn && S.a.warn.scaled ? `칼선이 실제 크기의 ${Math.round(100 / S.a.warn.scaled)}%로 줄어 있어요. 100% 크기로 다시 저장해 넣어 주세요` : turned ? (turn ? '칼선을 90° 돌려서 다시 배치했어요' : '가로로 누운 칼선이라 90° 세워서 자동 배치했어요') : '칼선에 맞춰 자동 배치했어요 (되돌리기: ↶)', S.a.warn && S.a.warn.scaled ? 7000 : 3500); }
     else render();
   } catch (e) { $('dieInfo').innerHTML = '<div class="warn">칼선을 읽지 못했어요: ' + esc(e.message) + '</div>'; }
 }
@@ -119,7 +126,7 @@ function dieInfo() {
   const a = S.a;
   let h = `<div class="ok"><b>${esc(S.file.name)}</b><br>${a.magMode ? 'M100 칼선 인식 · ' : ''}실측 W ${a.W.toFixed(1)} × D ${a.D.toFixed(1)} × H ${a.H.toFixed(1)} mm · 뚜껑 ${a.lid ? ROLES[a.lid.on] + '에 붙음' : '없음'} · 바닥 ${a.bottom ? ROLES[a.bottom.on] + '에 붙음' : '없음'}</div>`;
   for (const w of a.warn || []) h += `<div class="warn">${esc(w)}${a.warn.scaled ? '' : ' — 칼선 실측값으로 작업해요. 칼선이 맞는지 확인해 주세요.'}</div>`;
-  h += '<table class="roles">' + a.cols.map((c, i) => `<tr><td>${c.w.toFixed(1)}mm 면</td><td><select data-col="${i}">${Object.entries(ROLES).map(([k, v]) => `<option value="${k}"${c.role === k ? ' selected' : ''}>${v}</option>`).join('')}</select></td></tr>`).join('') + '</table><p class="note">면 역할이 틀리면 고른 뒤 ‘자동 배치’를 다시 누르세요.</p>';
+  h += '<table class="roles">' + a.cols.map((c, i) => `<tr><td>${c.w.toFixed(1)}mm 면</td><td><select data-col="${i}">${Object.entries(ROLES).map(([k, v]) => `<option value="${k}"${c.role === k ? ' selected' : ''}>${v}</option>`).join('')}</select></td></tr>`).join('') + '</table><p class="note">면 역할이 틀리면 고른 뒤 ‘자동 배치’를 다시 누르세요.</p><button class="btn alt" data-turn title="칼선이 누워 있는데 자동으로 서지 않았을 때">칼선 90° 돌리기</button>';
   // 안전 여백: 비우면 자동(상자 크기에 비례). 숫자를 넣으면 그 값으로
   const dS = Engine.safe({ ...a, safeOv: null }, BRAND), ov = S.safeOv || {};
   const mf = (k, lab, ph) => `<label class="mgf">${lab}<input type="number" step="0.5" min="0" data-mg="${k}" value="${ov[k] != null ? ov[k] : ''}" placeholder="${ph}"></label>`;
@@ -131,6 +138,7 @@ function dieInfo() {
     <div class="row" style="margin-top:6px"><button class="btn alt" data-mgreset>자동으로 되돌리기</button><button class="btn" data-mgapply>이 여백으로 자동 배치</button></div></div>`;
   $('dieInfo').innerHTML = h;
   $('dieInfo').querySelectorAll('select').forEach(s => s.onchange = () => { S.a.cols[+s.dataset.col].role = s.value; });
+  $('dieInfo').querySelector('[data-turn]').onclick = () => setDie(S.file.name, S.file.bytes, true, true);
   const mgSet = o => {
     snap(); const before = S.a.cols.map(c => faceZone(c));
     if (o && o.faces) { for (const k of Object.keys(o.faces)) if (!Object.keys(o.faces[k]).length) delete o.faces[k]; if (!Object.keys(o.faces).length) delete o.faces; }
