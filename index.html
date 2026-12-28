@@ -197,6 +197,7 @@ input[type=text]:focus,input[type=number]:focus,select:focus,textarea:focus{outl
 .pj{border-radius:14px;border-color:var(--line);transition:box-shadow .12s}.pj:hover{box-shadow:var(--sh)}
 .pj.cur{border-color:var(--brand);box-shadow:0 0 0 2px color-mix(in srgb,var(--brand) 25%,transparent)}
 .addm{border-radius:12px;box-shadow:var(--sh2)}
+.pfrow{display:flex;gap:6px;align-items:stretch}.pfrow .pfi{flex:1}.pffix{flex:0 0 auto;background:var(--brand);color:#fff;border:0;border-radius:10px;padding:6px 12px;font-weight:700;font-size:12.5px;white-space:nowrap}
 </style>
 <div id="home" class="on" role="dialog" aria-label="브랜드 고르기">
   <div class="hw">
@@ -906,6 +907,7 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
     }
     return { ok, lines: out, size, rules };
   }
+  function flowFits(el) { const r = flowLayout(el, Math.max(el.minSize || 0, el.size || 0)); return r.ok; }
   function fitFlow(el) {
     const min = Math.max(el.minSize || 0, el.floor != null ? el.floor : 6 * 25.4 / 72), max = Math.max(min, el.maxSize || 3.2);
     let r = null, size = Math.max(min, el.size || max);
@@ -1241,6 +1243,20 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
       sideIcons(L, t, 'hanger', 'plant', ly + lw * LR);
     }
     if (sideJobs.length) placeSideIcons();
+    // 옆면에서 글자를 이어 쓸 수 있는 빈 자리 (위쪽 로고·이름 아래 ~ 아래쪽 아이콘 위)
+    const sideRoom = (Ps, x0, y0, fill) => {
+      const out = [];
+      for (const P of Ps) {
+        if (!P) continue;
+        const inP = E.filter(q => q.role !== 'bg' && q.role !== 'chip' && (() => { const b = elBox(q, brand); return b.x + b.w / 2 > P.x0 && b.x + b.w / 2 < P.x1 && b.y + b.h / 2 > top && b.y + b.h / 2 < bot; })());
+        const boxes = inP.map(q => elBox(q, brand)), mid = (top + bot) / 2;
+        const hiEnd = Math.max(top + SM.v, ...boxes.filter(b => b.y + b.h / 2 < mid).map(b => b.y + b.h));
+        const loTop = Math.min(bot - SM.v, ...boxes.filter(b => b.y + b.h / 2 >= mid).map(b => b.y));
+        const g = 4 * SM.k, y = hiEnd + g, h = loTop - g - y, w = P.x1 - P.x0 - 2 * SM.h;
+        if (h > 15 && w > 12) out.push({ dx: P.x0 + SM.h - x0, dy: y - y0, w, h, fill });
+      }
+      return out;
+    };
     // BACK  (reference: logo 46w, KO 14.7pt Black -40, qty 12pt Medium, copy, barcode, 분리배출)
     if (K) {
       const s = effW(a) / 100, ts = keep7 ? Math.max(7 / 12.02, Math.min(s, 1.45)) : Math.min(s, 1.45), m = SM.h, mv = SM.v, x = K.x0 + m, ly = top + SM.v;
@@ -1280,7 +1296,10 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
       // 분리배출 마크: 바코드 오른쪽에 자리가 없으면 바코드 위 오른쪽으로
       const fw = copy.food && copy.recycle !== false ? foodW(brand, rw) : 0, side = x + bw + 3 + rw + fw <= K.x1 - m, ry = side ? zy + bh - rw : zy - 3 - rw;
       const flowEnd = side ? zy - 6 : ry - 4;
-      E.push({ id: id(), blk: 'K-head', type: 'flow', x, y: fy, w: zw, h: Math.max(5, flowEnd - fy), cols: a.W > 130 ? 2 : 1, gutter: 6, auto: false, size: 6 * PTMM, maxSize: Math.min(3.4, 2.8 * Math.max(1, s * 0.8)), minSize: 6 * PTMM, fill: 'navy', text: copy.back || '', bind: 'back' });
+      const KF = { id: id(), blk: 'K-head', type: 'flow', x, y: fy, w: zw, h: Math.max(5, flowEnd - fy), cols: a.W > 130 ? 2 : 1, gutter: 6, auto: false, size: 6 * PTMM, maxSize: Math.min(3.4, 2.8 * Math.max(1, s * 0.8)), minSize: 6 * PTMM, fill: 'navy', text: copy.back || '', bind: 'back' };
+      // 6pt로도 뒷면에 다 안 들어가면: 옆면(로고·제품명과 아이콘 사이)으로 흰 글자로 이어서 씀
+      if (copy.back && !flowFits(KF)) KF.more = sideRoom([L, R], x, fy, 'white');
+      E.push(KF);
       E.push(bar);
       if (copy.recycle !== false) E.push({ id: id(), blk: 'K-foot', type: 'recycle', role: 'recycle', material: copy.material || '종이', sub: copy.materialSub || '', subPt: copy.materialSubPt || 0, x: K.x1 - m - rw, y: ry, w: rw, fill: 'black' });
       if (copy.food) E.push(foodMark(brand, K.x1 - m - rw, ry, rw, E.find(q => q.role === 'recycle')));
@@ -1311,6 +1330,7 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
   }
   /* ---------------- template: 심플리프 (261218_심플리프_슬라이딩_계란보관함_단상자, 193×70×300mm 기준) ---------------- */
   // 소비자 상담 문구는 뒷면 문안에서 빼서 옆면(바코드 위)에 세로로
+  const CS_DEFAULT = ['본 제품에 이상이 있을 경우 공정거래위원회에서 고시한', '‘소비자분쟁해결기준’에 의해 보상해 드립니다.', '[ 소비자상담실 ] 02-2039-5655'];
   const CS_RE = /공정거래위원회|소비자\s*분쟁\s*해결\s*기준|소비자\s*상담/;
   function splitCS(back) {
     const keep = [], cs = [];
@@ -1372,31 +1392,59 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
       E.push({ id: id(), blk: 'K-body', type: 'flow', x, y: fy, w, h: bot - 18.5 * s - fy, cols: 1, auto: true, size, maxSize: size, minSize: 5 * PT2, floor: 5 * PT2, lh: 1.3725, track: -32, squeeze: -70,
         fonts: { body: 'pt-s', head: 'pt-b', key: 'pt-s' }, headScale: 1, rules: { t: 0.71 * s }, endRules: { t: 0.71 * s, gap: 2.36 * s, T: 3.42 * s }, fill: 'black', text: back, bind: 'back' });
     }
+    const KF = E.find(q => q.type === 'flow');
     // 옆면 A: 아래에 바코드(세로), 그 위에 소비자 상담 문구(세로), 그 위에 분리배출·식품용 마크
+    // 좁은·작은 상자: 안전 영역 안에 맞춰 바코드 막대 높이 → 상담 문구 크기 순으로 줄이고, 그래도 자리가 없으면 마크는 뒷면 아래로
     if (SA) {
-      const sd = Math.max(0.12, Math.min((SA.x1 - SA.x0) / 70, H / 298, 2)), cx = SA.x0 + 25.1 * sd;
+      const sf = safe(a, brand), sd = Math.max(0.12, Math.min((SA.x1 - SA.x0) / 70, H / 298, 2)), cx = SA.x0 + 25.1 * sd;
+      const ax0 = SA.x0 + sf.h, ax1 = SA.x1 - sf.h, ay0 = top + sf.v, ay1 = Math.min(bot - sf.v, bot - 18.5 * s);
       const bar = { id: id(), blk: 'A-foot', type: 'barcode', role: 'barcode', code: copy.barcode || '', x: 0, y: 0, scale: Math.max(0.8, Math.min(2, 1.15 * sd)), rot: 90 };
-      const bw = 113 * 0.33 * bar.scale, bh = 25.93 * bar.scale;   // 돌리기 전 크기
-      // 돌린 뒤 보이는 상자: 가로 bh, 세로 bw. 아래 끝 = 앞면 하단 문구 기준선 높이
-      const vx = Math.max(SA.x0 + 4 * sd, Math.min(cx - bh / 2, SA.x1 - 4 * sd - bh)), vy = bot - 18.5 * s - bw;
+      const availW = ax1 - ax0;
+      if (25.93 * bar.scale > availW) bar.hk = Math.max(0.35, (availW / bar.scale - 3.08) / 22.85);
+      const bw = 113 * 0.33 * bar.scale, bh = (3.08 + 22.85 * (bar.hk || 1)) * bar.scale;   // 돌리기 전 크기
+      // 돌린 뒤 보이는 상자: 가로 bh, 세로 bw. 아래 끝 = 앞면 하단 문구 기준선 높이 (안전 영역 안)
+      const vx = Math.max(ax0, Math.min(cx - bh / 2, ax1 - bh)), vy = ay1 - bw;
       bar.x = vx + bh / 2 - bw / 2; bar.y = vy + bw / 2 - bh / 2;
       E.push(bar);
-      const csLines = cs.length ? cs : ['본 제품에 이상이 있을 경우 공정거래위원회에서 고시한', '‘소비자분쟁해결기준’에 의해 보상해 드립니다.', '[ 소비자상담실 ] 02-2039-5655'];
-      const ts = 9.8 * PT2 * sd, lh = 1.33;
-      const t = { id: id(), blk: 'A-foot', type: 'text', role: 'cs', x: 0, y: 0, size: ts, lh, font: 'pt-m', track: 0, fill: 'black', text: csLines.join('\n'), rot: 90 };
-      prims(t, brand); const tw = t._w, th = t._h;   // 돌리기 전
-      const tvx = vx, tvy = vy - 5 * sd - tw;   // 돌린 뒤 왼쪽 위
-      t.x = tvx + th / 2 - tw / 2; t.y = tvy + tw / 2 - th / 2;
-      E.push(t);
-      const rw = Math.max(7, Math.min(20, 13 * sd)), my = tvy - 6 * sd;
+      const csLines = cs.length ? cs : CS_DEFAULT;
+      const rw = Math.max(7, Math.min(20, 13 * sd)), markH = (copy.recycle !== false || copy.food) ? rw * 1.25 + 6 * sd : 0;
+      const t = { id: id(), blk: 'A-foot', type: 'text', role: 'cs', x: 0, y: 0, size: 9.8 * PT2 * sd, lh: 1.33, font: 'pt-m', track: 0, fill: 'black', text: csLines.join('\n'), rot: 90 };
+      prims(t, brand);
+      const gap = 5 * sd, minTs = 4.5 * PT2;
+      let room = vy - gap - ay0 - markH, marksHere = true;
+      if (t._w > room) { t.size = Math.max(minTs, t.size * room / t._w); prims(t, brand); }
+      if (t._w > room && markH) { marksHere = false; room = vy - gap - ay0; if (t._w > room) { t.size = Math.max(minTs, t.size * room / t._w); prims(t, brand); } }
+      // 가장 작게 해도 옆면 높이에 안 들어가면: 상담 문구는 뒷면 문안 끝에 붙임
+      const csFits = t._w <= vy - gap - ay0 + 0.5;
+      const tw = csFits ? t._w : 0, th = t._h, tvx = vx, tvy = vy - (csFits ? gap + tw : 0);   // 돌린 뒤 왼쪽 위
+      if (csFits) { t.x = tvx + th / 2 - tw / 2; t.y = tvy + tw / 2 - th / 2; E.push(t); }
+      else if (KF) { KF.text = (KF.text ? KF.text + '\n' : '') + csLines.join('\n'); KF.csIn = true; }
+      // 마크 자리: 옆면 상담 문구 위, 또는(자리가 없으면) 뒷면 오른쪽 아래
+      let mx = vx, mBottom = tvy - 6 * sd, onBack = false;
+      if (!marksHere && K && KF) {
+        onBack = true; const kx1 = KF.x + KF.w; mBottom = bot - 18.5 * s;
+        const fw0 = copy.food ? rw * 1.2 * brand.food.w / brand.food.h + rw * 0.18 : 0;
+        mx = kx1 - rw - fw0;
+      }
       if (copy.recycle !== false) {
-        const rec = { id: id(), blk: 'A-mark', type: 'recycle', role: 'recycle', material: copy.material || '종이', sub: copy.materialSub || '', subPt: copy.materialSubPt || 0, x: vx, y: 0, w: rw, fill: 'black' };
-        const rb = recBox(rec, brand); rec.y += my - (rb.y + rb.h); E.push(rec);
+        const rec = { id: id(), blk: onBack ? 'K-foot' : 'A-mark', type: 'recycle', role: 'recycle', material: copy.material || '종이', sub: copy.materialSub || '', subPt: copy.materialSubPt || 0, x: mx, y: 0, w: rw, fill: 'black' };
+        const rb = recBox(rec, brand); rec.y += mBottom - (rb.y + rb.h); E.push(rec);
       }
       if (copy.food) {
         const rec = E.find(q => q.role === 'recycle'), rb = rec ? recBox(rec, brand) : null;
         const h = rb ? rb.h : rw * 1.2, w = h * brand.food.w / brand.food.h;
-        E.push({ id: id(), blk: 'A-mark', type: 'food', role: 'food', x: rb ? rb.x + rb.w + rw * 0.18 : vx, y: my - h, w, h, fill: 'black' });
+        E.push({ id: id(), blk: onBack ? 'K-foot' : 'A-mark', type: 'food', role: 'food', x: rb ? rb.x + rb.w + rw * 0.18 : mx, y: mBottom - h, w, h, fill: 'black' });
+      }
+      // 마크가 뒷면으로 오면 뒷면 문안 칸을 그 위까지로
+      if (onBack && KF) { const tops = E.filter(q => q.blk === 'K-foot' && (q.role === 'recycle' || q.role === 'food')).map(q => elBox(q, brand).y); if (tops.length) KF.h = Math.max(5, Math.min(...tops) - 3 * s - KF.y); }
+    }
+    // 최소 크기(5pt)로도 뒷면에 다 안 들어가면: 바코드 옆면 위쪽 빈 자리로 이어서 씀
+    if (KF && SA && back) {
+      const t = { ...KF, size: KF.minSize, auto: false };
+      if (!flowFits(t)) {
+        const sd = Math.max(0.12, Math.min((SA.x1 - SA.x0) / 70, H / 298, 2)), lowest = E.filter(q => q.blk === 'A-mark' || q.blk === 'A-foot').map(q => elBox(q, brand).y);
+        const y = top + 8 * s, yEnd = (lowest.length ? Math.min(...lowest) : bot - 18.5 * s) - 6 * sd, w = SA.x1 - SA.x0 - 2 * 7 * sd;
+        if (yEnd - y > 15 && w > 12) KF.more = [{ dx: SA.x0 + 7 * sd - KF.x, dy: y - KF.y, w, h: yEnd - y, fill: 'black' }];
       }
     }
     // 옆면 B: 큰 SIMPLEEF 세로 글자 (위아래 8.5mm 여백, 가운데)
@@ -1569,7 +1617,7 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
     return await doc.save();
   }
 
-  const api = { splitCS, recKey, safe, topFlapZone, stripBrand, stack, ean13, pantoneChip, parseD, toD, xform, rectCmds, bboxOf, setFonts, runWidth, runCmds, wrapRuns, parseSlide, normQty, flowBlocks, flowLayout, fitFlow, prims, elBox, buildTemplate, exportPDF, PT };
+  const api = { CS_DEFAULT, splitCS, recKey, safe, topFlapZone, stripBrand, stack, ean13, pantoneChip, parseD, toD, xform, rectCmds, bboxOf, setFonts, runWidth, runCmds, wrapRuns, parseSlide, normQty, flowBlocks, flowLayout, fitFlow, prims, elBox, buildTemplate, exportPDF, PT };
   if (typeof module !== 'undefined') module.exports = api; else root.Engine = api;
 })(this);
 
@@ -2009,7 +2057,7 @@ function syncCopy() {
   formToCopy(); snap();
   for (const el of S.els) {
     if (el.bind === 'tagline' && !S.copy.tagline) continue;
-    if (el.bind) el.text = (el.bind === 'nameKo' || el.bind === 'nameEn') ? (BRAND.template === 'simpleef' ? S.copy[el.bind] || '' : Engine.stripBrand(S.copy[el.bind])) : el.bind === 'back' && BRAND.template === 'simpleef' ? Engine.splitCS(S.copy.back).back : (S.copy[el.bind] || '');
+    if (el.bind) el.text = (el.bind === 'nameKo' || el.bind === 'nameEn') ? (BRAND.template === 'simpleef' ? S.copy[el.bind] || '' : Engine.stripBrand(S.copy[el.bind])) : el.bind === 'back' && BRAND.template === 'simpleef' ? (sp => el.csIn ? [sp.back, ...(sp.cs.length ? sp.cs : Engine.CS_DEFAULT)].join('\n') : sp.back)(Engine.splitCS(S.copy.back)) : (S.copy[el.bind] || '');
     if (el.caps && el.text) el.text = el.text.replace(/^simpleef\s+/i, '').toUpperCase();
     if (el.type === 'barcode') el.code = S.copy.barcode || '';
     if (el.type === 'recycle') { el.material = S.copy.material || '종이'; el.sub = S.copy.materialSub || ''; el.subPt = S.copy.materialSubPt || 0; }
@@ -2521,7 +2569,7 @@ async function liveFonts() {
 // ---------- 인쇄 전 검수 ----------
 const PT = 25.4 / 72;
 function preflight() {
-  const out = [], add = (lv, msg, els) => out.push({ lv, msg, ids: (els || []).map(e => e.id) });
+  const out = [], add = (lv, msg, els, fix) => out.push({ lv, msg, ids: (els || []).map(e => e.id), fix });
   if (!S.g) return [{ lv: 'err', msg: '칼선 PDF를 아직 넣지 않았어요', ids: [] }];
   const a = S.a, Z = zones(), vis = S.els.filter(e => !e.hidden);
   const roles = a.cols.map(c => c.role);
@@ -2533,7 +2581,13 @@ function preflight() {
   if (!(c.qty || '').trim() && BRAND.template !== 'simpleef') add('warn', '개입수가 비어 있어요');
   const fl = vis.filter(e => e.type === 'flow');
   if (!fl.length || !fl.some(e => (e.text || '').trim())) add('err', '뒷면 문안이 비어 있어요');
-  for (const e of fl) { Engine.fitFlow(e); if (e._overflow) add('err', '뒷면 문안이 칸을 넘쳐요 (넘친 부분은 저장되지 않아요)', [e]); }
+  for (const e of fl) {
+    Engine.fitFlow(e); if (!e._overflow) continue;
+    // 몇 pt면 다 들어가는지 알려줌 (직접 줄이면 최소 크기 아래로도 돼요)
+    const t = { ...e, auto: true, minSize: 2 * PT, floor: 2 * PT, maxSize: e.size }; t._overflow = !!Engine.fitFlow(t).overflow;
+    add('err', '뒷면 문안이 칸을 넘쳐요' + (t._overflow ? ' · 문안을 줄이거나 칸을 키워 주세요' : ` · ${(t.size / PT).toFixed(1)}pt로 줄이면 다 들어가요`), [e],
+      t._overflow ? null : { label: `${(t.size / PT).toFixed(1)}pt로 맞추기`, run: () => { e.auto = false; e.size = t.size; } });
+  }
   // 문안끼리 맞는지: 앞면 제품명·개입수 ↔ 뒷면 [제품명]·[구성]
   const backTxt = fl.map(e => e.text || '').join('\n'), norm = s => Engine.stripBrand(String(s || '')).replace(/[\s·.,()\[\]-]/g, '').toLowerCase();
   const field = k => { const m = backTxt.match(new RegExp('\\[\\s*' + k + '\\s*\\]\\s*([^\\n]+)')); return m ? m[1].trim() : null; };
@@ -2586,7 +2640,8 @@ function preflight() {
 }
 function openPF() {
   const list = preflight(), box = $('pfList'), ic = { err: '●', warn: '▲', info: 'i', ok: '✓' };
-  box.innerHTML = list.map((i, k) => `<button class="pfi ${i.lv}" data-k="${k}"${i.ids.length ? '' : ' disabled'}><span>${ic[i.lv]}</span>${esc(i.msg)}</button>`).join('');
+  box.innerHTML = list.map((i, k) => `<div class="pfrow"><button class="pfi ${i.lv}" data-k="${k}"${i.ids.length ? '' : ' disabled'}><span>${ic[i.lv]}</span>${esc(i.msg)}</button>${i.fix ? `<button class="pffix" data-f="${k}">${esc(i.fix.label)}</button>` : ''}</div>`).join('');
+  box.querySelectorAll('.pffix').forEach(b => b.onclick = () => { snap(); list[+b.dataset.f].fix.run(); render(); inspector(); save(); toast('맞췄어요 (되돌리기: ↶)'); openPF(); });
   box.querySelectorAll('.pfi').forEach(b => b.onclick = () => { const i = list[+b.dataset.k]; if (i.ids.length) { setSel(i.ids.filter(id => S.els.some(e => e.id === id && !e.lock))); drawSel(); inspector(); } });
   $('pf').classList.add('on'); updPFBadge(list);
 }
@@ -2885,7 +2940,7 @@ let lastErrT = 0;
 const onErr = m => { if (Date.now() - lastErrT < 4000) return; lastErrT = Date.now(); toast('문제가 생겼어요: ' + String(m || '').slice(0, 80) + ' (작업은 자동 저장돼 있어요)', 5000); };
 window.addEventListener('error', e => { if (e.message && !/ResizeObserver/.test(e.message)) onErr(e.message); });
 window.addEventListener('unhandledrejection', e => onErr(e.reason && (e.reason.message || e.reason)));
-window.__ak = { get S() { return S; }, get BRAND() { return BRAND; }, zones, freeEl, zoneFor, render, pdo, loadProject, restore, setSel, inspector };
+window.__ak = { get S() { return S; }, get BRAND() { return BRAND; }, zones, freeEl, zoneFor, render, pdo, loadProject, restore, setSel, inspector, useBrand, autoLayout, preflight };
 }
 
 </script>
