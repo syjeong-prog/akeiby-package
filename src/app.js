@@ -437,6 +437,7 @@ for (const [inp, role, label] of [['fBarImg', 'barcode', '바코드']]) {
 }
 
 /* ---------- layout ---------- */
+const overBox = (p, q) => p.x < q.x + q.w - 0.2 && q.x < p.x + p.w - 0.2 && p.y < q.y + q.h - 0.2 && q.y < p.y + p.h - 0.2;
 function autoLayout() {
   if (!S.a) return;
   formToCopy(); snap();
@@ -444,7 +445,9 @@ function autoLayout() {
   const conts = S.els.filter(e => e.type === 'cont');   // 사람이 만든 이어쓰기 칸도 유지
   S.els = Engine.buildTemplate(S.a, S.copy, BRAND);
   for (const im of keep) { const at = S.els.find(e => e.role === im.role); if (at) { const b = Engine.elBox(at, BRAND); im.x = b.x; im.y = b.y + b.h - im.h; S.els = S.els.filter(e => e !== at); } S.els.push(im); }
-  S.els.push(...conts);
+  // 문안 상자가 바코드 옆까지 한 칸으로 넓어졌으니, 그 안에 겹치는 예전 이어쓰기 칸은 뺌
+  const keepC = conts.filter(c => !S.els.some(f => f.type === 'flow' && f.wrap && overBox(c, f)));
+  S.els.push(...keepC);
   setSel([]); render(); inspector(); save();
   const fl = S.els.find(e => e.type === 'flow');
   if (fl && fl._overflow) toast('뒷면 문안이 넘쳐요. 영역을 키우거나 글자를 줄여 주세요', 5000);
@@ -581,6 +584,42 @@ function syncCont() {
     if (m.length) f.more = m; else delete f.more;
   }
 }
+// 문안이 피해 갈 바코드·마크 자리: 바코드를 옮기거나 크기를 바꾸면 글자도 바로 따라 비켜 감
+function syncAvoid() {
+  for (const f of S.els) if (f.type === 'flow') { if (!f.wrap) { delete f.avoid; continue; } S.els.forEach(e => { if (e.type === 'barcode' || e.type === 'recycle') primsOf(e); }); f.avoid = Engine.flowAvoid(f, S.els, BRAND, Engine.safe(S.a, BRAND).k); }
+}
+// 피해서 채우기를 켜면: 문안 상자를 같은 면의 바코드·마크 아래 끝까지 늘리고, 안에 들어온 이어쓰기 칸은 합침
+function wrapOn(f) {
+  f.wrap = true;
+  const Z = zones(), z = zoneFor(Engine.elBox(f, BRAND), Z);
+  for (const e of S.els) if (!e.hidden && ['barcode', 'recycle', 'food', 'image', 'vec'].includes(e.type)) { const b = Engine.elBox(e, BRAND); if (zoneFor(b, Z) === z && b.y + b.h > f.y && b.x < f.x + f.w && b.x + b.w > f.x) f.h = Math.max(f.h, Math.min(z.y1, b.y + b.h) - f.y); }
+  f.moreBase = (f.moreBase || []).filter(m => !overBox({ x: f.x + m.dx, y: f.y + m.dy, w: m.w, h: m.h }, f));
+  S.els = S.els.filter(c => c.type !== 'cont' || c.of !== f.id || !overBox(c, f));
+}
+// 문안 글자 줄마다의 자리
+const flowRects = e => Engine.textLines(e).map(L => ({ x: L.x, y: L.y - L.size * 0.9, w: L.line.reduce((t, q) => t + Engine.runWidth(q.font, q.t, L.size, L.track) + (L.ws || 0) * (q.t.match(/ /g) || []).length, 0), h: L.size * 1.15 }));
+// 이어쓰기 칸 안내 글씨: 문안을 가리지 않게 칸 바깥(위 → 아래 → 옆)에서 가장 덜 겹치는 자리에 놓음. 화면에만 보이고 인쇄되지 않음
+function contLabels() {
+  const cs = S.els.filter(e => e.type === 'cont' && !e.hidden); if (!cs.length) return '';
+  const size = 2.2, gap = 0.8, busy = [];
+  for (const e of S.els) {
+    if (e.hidden || e.role === 'bg' || e.role === 'chip') continue;
+    if (e.type === 'cont') busy.push({ x: e.x, y: e.y, w: e.w, h: e.h });
+    else if (e.type === 'flow') busy.push(...flowRects(e));
+    else { primsOf(e); busy.push(Engine.elBox(e, BRAND)); }
+  }
+  let h = '';
+  for (const el of cs) {
+    const fl = S.els.find(f => f.id === el.of), t = `이어쓰기 ${el.n || 1}${fl && fl._overflow ? ' · 아직 넘침' : ''}`;
+    const w = Engine.runWidth('pt-b', t, size, 0) * 1.05, up = el.y - gap - size, dn = el.y + el.h + gap, rx = el.x + el.w - w;
+    const spots = [[el.x, up], [rx, up], [el.x, dn], [rx, dn], [el.x + el.w + gap, el.y], [el.x - gap - w, el.y]].map(([x, y]) => ({ x, y, w, h: size }));
+    const hit = p => busy.reduce((n, b) => n + Math.max(0, Math.min(p.x + p.w, b.x + b.w) - Math.max(p.x, b.x)) * Math.max(0, Math.min(p.y + p.h, b.y + b.h) - Math.max(p.y, b.y)), 0);
+    let best = spots[0], bh = Infinity; for (const p of spots) { const n = hit(p); if (n < bh - 1e-6) { best = p; bh = n; } }
+    busy.push(best);
+    h += `<text data-contlabel x="${best.x}" y="${best.y + size * 0.88}" font-size="${size}" font-weight="700" fill="#00a0e9" pointer-events="none">${t}</text>`;
+  }
+  return h;
+}
 function render() {
   if (!S.g) return;
   syncCont();
@@ -589,19 +628,19 @@ function render() {
   cv.append(gArt, gCut, gSel);
   let h = '';
   for (const el of S.els) if (el.after) { const p = S.els.find(e => e.id === el.after); if (p && !p.hidden) { primsOf(p); el.y = p.y + (p.text ? p._h + (el.gap || 0) : 0); } }
-  clampAll();
+  clampAll(); syncAvoid();
   for (const el of S.els) {
     if (el.hidden || (S.glueBlank && el.role === 'bg' && el.panel === 'glue')) continue;
     h += `<g data-id="${esc(el.id)}"${el.lock ? ' data-lock="1"' : ''}>` + (el.clip ? `<clipPath id="cp-${esc(el.id)}"><rect x="${el.clip.x}" y="${el.clip.y}" width="${el.clip.w}" height="${el.clip.h}"/></clipPath><g clip-path="url(#cp-${esc(el.id)})">` : '');
     if (el.type === 'image') h += `<image${S.sep ? ' opacity=".25"' : ''} href="${el.preview}" x="${el.x}" y="${el.y}" width="${el.w}" height="${el.h}" preserveAspectRatio="none"/>`;
     else for (const p of primsOf(el)) if (p.fill && p.cmds.length) { const c = inkHex(p.fill); if (c) h += `<path d="${p.d || Engine.toD(p.cmds)}" fill="${c}"${p.eo ? ' fill-rule="evenodd"' : ''}/>`; }
     if (el.clip) h += '</g>';
-    if (el.type === 'cont') { const fl = S.els.find(f => f.id === el.of); h += `<rect x="${el.x}" y="${el.y}" width="${el.w}" height="${el.h}" fill="rgba(0,160,233,.06)" stroke="#00a0e9" stroke-width="0.35" stroke-dasharray="1.6 1" vector-effect="non-scaling-stroke"/><text x="${el.x + 0.8}" y="${el.y + 3}" font-size="2.6" font-weight="700" fill="#00a0e9" pointer-events="none">이어쓰기 ${el.n || 1}${fl && fl._overflow ? ' · 아직 넘침' : ''}</text>`; }
+    if (el.type === 'cont') { h += `<rect x="${el.x}" y="${el.y}" width="${el.w}" height="${el.h}" fill="rgba(0,160,233,.06)" stroke="#00a0e9" stroke-width="0.35" stroke-dasharray="1.6 1" vector-effect="non-scaling-stroke"/>`; }
     if (el.type === 'flow') h += `<rect x="${el.x}" y="${el.y}" width="${el.w}" height="${el.h}" fill="transparent" stroke="${el._overflow ? '#f2652a' : 'none'}" stroke-width="0.4" stroke-dasharray="2 1"/>`;
     if (!el.lock) { const b = Engine.elBox(el, BRAND); h += `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="transparent"/>`; }
     h += '</g>';
   }
-  gArt.innerHTML = h;
+  gArt.innerHTML = h + contLabels();
   if (S.showCut) {
     let c = '';
     for (const s of (S.a.segs || S.g.segs)) {
@@ -908,7 +947,7 @@ function inspector() {
   let h = `<h2 class="ih">${NAMES[kind]}${el.bind ? ' <span class="note">· 문안 연결됨</span>' : ''}</h2>`;
   if (el.type === 'text') h += `<label>내용</label><textarea data-k="text">${esc(el.text)}</textarea><label>글꼴</label><select data-k="font">${Object.entries(FONTS).map(([k, v]) => `<option value="${k}"${el.font === k ? ' selected' : ''}>${v}</option>`).join('')}</select>` + weightBar(el.font) + num('sizePt', el.size / 25.4 * 72, '크기 (pt)', 0.5) + `<label>정렬</label><select data-k="align">${[['left', '왼쪽'], ['center', '가운데'], ['right', '오른쪽']].map(([k, v]) => `<option value="${k}"${(el.align || 'left') === k ? ' selected' : ''}>${v}</option>`).join('')}</select>` + num('track', el.track || 0, '자간 (1/1000em · 음수 = 좁게)', 5) + num('lh', el.lh || 1.3, '행간 (글자 크기의 몇 배 · 기본 1.3)', 0.05) + num('w', el.w || 0, '줄바꿈 너비 mm (0 = 안 바꿈)');
   if (el.type === 'cont') { const fl = S.els.find(f => f.id === el.of); h += num('n', el.n || 1, '이어지는 순서 (1 = 뒷면 다음 첫 칸)', 1) + num('w', el.w, '너비 mm') + num('h', el.h, '높이 mm') + `<label>글자색</label>${sw('fill', el.fill || (fl && fl.fill) || 'navy')}<p class="note">뒷면 문안이 다 안 들어가면 넘친 내용이 순서대로 이 칸에 이어져요. 글자 크기·자간·행간은 뒷면 문안과 같아요. 칸 자체는 인쇄되지 않아요.${fl && fl._overflow ? ' <b>아직 넘쳐요 — 칸을 키우거나 하나 더 만들어 주세요.</b>' : ''}</p>`; }
-  if (el.type === 'flow') h += `<label>문안 <span class="note">## 제목 · 1. 항목 · [키] 값</span></label><textarea data-k="text" style="min-height:220px">${esc(el.text)}</textarea><label class="chk"><input type="checkbox" data-k="auto"${el.auto ? ' checked' : ''}> 영역에 맞게 글자 크기 자동</label>` + num('sizePt', (el.size || 0) / 25.4 * 72, `크기 (pt) · 자동일 땐 ${el.floor != null ? (Math.round(el.floor * 72 / 25.4 * 10) / 10) : 6}pt까지만 줄어요 · 직접 넣으면 더 작게도 돼요` + (el.more && el.more.length ? ' · 넘치면 왼쪽 옆면으로 이어져요' : ''), 0.5) + num('track', el.track || 0, '자간 (1/1000em · 음수 = 좁게)', 5) + num('lh', el.lh || 1.45, '행간 (글자 크기의 몇 배 · 기본 1.45)', 0.05) + num('cols', el.cols || 1, '단 수', 1) + num('w', el.w, '너비 mm') + num('h', el.h, '높이 mm') + (el._overflow ? '<div class="warn">문안이 영역을 넘쳐요. 영역을 키우거나, ＋추가 › 이어쓰기 칸으로 넘친 내용을 다른 곳에 이어 주세요.</div>' : '');
+  if (el.type === 'flow') h += `<label>문안 <span class="note">## 제목 · 1. 항목 · [키] 값</span></label><textarea data-k="text" style="min-height:220px">${esc(el.text)}</textarea><div class="autoRow"><label class="chk"><input type="checkbox" data-k="auto"${el.auto ? ' checked' : ''}> 영역에 맞게 글자 크기 자동</label><button type="button" class="btn alt boldBtn" id="bBold" title="문안을 드래그한 뒤 누르면 굵게, 다시 누르면 원래대로 (Ctrl/⌘+B)"><b>B</b> 볼드</button></div><label class="chk"><input type="checkbox" data-k="wrap"${el.wrap ? ' checked' : ''}> 바코드·마크를 피해서 글자 채우기</label>${el.wrap ? `<label class="chk"><input type="checkbox" data-k="fit"${el.fit !== false ? ' checked' : ''}> 벌어지지 않게 줄마다 자간 자동 맞춤</label>` : ''}` + num('sizePt', (el.size || 0) / 25.4 * 72, `크기 (pt) · 자동일 땐 ${el.floor != null ? (Math.round(el.floor * 72 / 25.4 * 10) / 10) : 6}pt까지만 줄어요 · 직접 넣으면 더 작게도 돼요` + (el.more && el.more.length ? ' · 넘치면 왼쪽 옆면으로 이어져요' : ''), 0.5) + num('track', el.track || 0, '자간 (1/1000em · 음수 = 좁게)', 5) + num('lh', el.lh || 1.45, '행간 (글자 크기의 몇 배 · 기본 1.45)', 0.05) + num('cols', el.cols || 1, '단 수', 1) + num('w', el.w, '너비 mm') + num('h', el.h, '높이 mm') + (el._overflow ? '<div class="warn">문안이 영역을 넘쳐요. 영역을 키우거나, ＋추가 › 이어쓰기 칸으로 넘친 내용을 다른 곳에 이어 주세요.</div>' : '');
   if (el.type === 'logo') h += num('w', el.w, '로고 너비 mm');
   if (el.type === 'icon') h += `<label>아이콘</label><div class="icgrid">${Object.keys(BRAND.icons).map(n => `<button data-icon="${n}" class="${el.name === n ? 'on' : ''}" title="${n}">${iconSvg(n)}</button>`).join('')}</div>` + num('s', el.s, '크기 배율') + `<label>네이비 부분 색</label>${sw('map.navy', (el.map || {}).navy || 'navy')}<label>오렌지 부분 색</label>${sw('map.orange', (el.map || {}).orange || 'orange')}`;
   if (el.type === 'barcode') h += `<label>바코드 번호 (EAN-13)</label><input type="text" data-k="code" value="${esc(el.code || '')}" inputmode="numeric">` + num('scale', el.scale || 1, '배율 (1.0 = 37.3×25.9mm · 0.8 아래는 스캔이 안 될 수 있어요)', 0.05) + num('hk', el.hk || 1, '막대 높이 (1.0 = 100% · Shift+끌기로도 조절)', 0.05) + '<p class="note">인쇄소·유통사 기준 배율을 확인해 주세요. 바코드 파일이 따로 있으면 왼쪽 ‘바코드 파일 올리기’로 바꿀 수 있어요.</p>' + (S.a && S.a.bottom ? '<div class="row" style="margin-top:8px"><button class="btn alt" data-act="barBottom">바닥면으로 옮기기</button></div><p class="note">바닥 판 한가운데에 맞춰 넣어요. 바닥면 여백은 1단계 ‘안전 여백’의 뚜껑·바닥 칸에서 줄일 수 있어요. 인쇄소에 바닥 바코드가 되는지 꼭 확인해 주세요.</p>' : '');
@@ -932,6 +971,7 @@ function inspector() {
     inp.addEventListener(ev, () => {
       const k = inp.dataset.k; let v = inp.type === 'checkbox' ? inp.checked : inp.type === 'number' || k === 'rot' ? parseFloat(inp.value) || 0 : inp.value;
       if (k === 'sizePt') { if (el.type === 'flow') el.auto = false; if (v < 1) v = 1; /* 직접 넣은 크기는 그대로(최소 1pt). 자동 맞춤일 때만 최소 크기를 지킴 */ setK(el, 'size', v * 25.4 / 72); render(); save(); if (ev === 'change') inspector(); return; }
+      if (k === 'wrap' && v) { wrapOn(el); render(); inspector(); save(); return; }
       if (k === 'text' && el.bind) delete el.bind;
       if (k === 'w' && el.type === 'text' && !v) v = undefined;
       if (k === 'w' && (el.type === 'image' || el.type === 'vec')) el.h = v * (el.h / el.w);
@@ -940,6 +980,12 @@ function inspector() {
       if (inp.type !== 'textarea' && ev === 'change') inspector();
     });
   });
+  if ($('bBold')) {
+    const ta = box.querySelector('textarea[data-k="text"]');
+    $('bBold').onmousedown = e => e.preventDefault();   // 버튼을 눌러도 드래그한 선택이 풀리지 않게
+    $('bBold').onclick = () => boldSel(ta);
+    ta.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.code === 'KeyB') { e.preventDefault(); boldSel(ta); } });
+  }
   bindAlign(box);
   box.querySelectorAll('[data-wt]').forEach(b => b.onclick = () => { snap(); el.font = b.dataset.wt; render(); inspector(); save(); });
   box.querySelectorAll('[data-sc]').forEach(b => b.onclick = () => { snap(); blkOf([el]); scaleSet([el], +b.dataset.sc, 'each'); render(); inspector(); save(); });
@@ -965,6 +1011,18 @@ function barToBottom(el) {
   el.scale = Math.max(0.8, Math.min(1, zw / 37.29));
   const fullH = (3.08 + 22.85) * el.scale; el.hk = fullH > zh ? Math.max(0.35, (zh / el.scale - 3.08) / 22.85) : 1;
   const b = Engine.elBox(el, BRAND); el.x = (z.x0 + z.x1) / 2 - b.w / 2; el.y = (z.y0 + z.y1) / 2 - b.h / 2;
+}
+// 뒷면 문안에서 드래그한 글자를 굵게/원래대로 (문안에는 **글자** 로 적힘)
+function boldSel(ta) {
+  const a = ta.selectionStart, b = ta.selectionEnd;
+  if (a === b) { ta.focus(); return toast('굵게 할 글자를 문안 칸에서 먼저 드래그해 주세요'); }
+  const r = Engine.toggleBold(ta.value, a, b);
+  if (!r) { ta.focus(); return toast('제목과 [항목 이름]은 원래 굵게 나와요. 다른 글자를 골라 주세요'); }
+  snap(); ta.focus();
+  ta.setSelectionRange(r.from, r.to);
+  // insertText: 칸 안에서 Ctrl+Z로도 되돌릴 수 있음 (input 이벤트가 나서 화면도 같이 바뀜)
+  if (!document.execCommand('insertText', false, r.text)) { ta.setRangeText(r.text, r.from, r.to); ta.dispatchEvent(new Event('input', { bubbles: true })); }
+  ta.setSelectionRange(r.selStart, r.selEnd);
 }
 function setK(el, k, v) { if (k.startsWith('map.')) { el.map = el.map || {}; el.map[k.slice(4)] = v; } else if (v === undefined) delete el[k]; else el[k] = v; }
 function iconSvg(n) { return `<svg viewBox="-2 -28 30 30">${BRAND.icons[n].map(p => `<path d="${p.d}" fill="${BRAND.colors[p.c].hex}"${p.eo ? ' fill-rule="evenodd"' : ''}/>`).join('')}</svg>`; }
@@ -1023,7 +1081,7 @@ function preflight() {
       t._overflow ? null : { label: `${(t.size / PT).toFixed(1)}pt로 맞추기`, run: () => { e.auto = false; e.size = t.size; } });
   }
   // 문안끼리 맞는지: 앞면 제품명·개입수 ↔ 뒷면 [제품명]·[구성]
-  const backTxt = fl.map(e => e.text || '').join('\n'), norm = s => Engine.stripBrand(String(s || '')).replace(/[\s·.,()\[\]-]/g, '').toLowerCase();
+  const backTxt = fl.map(e => e.text || '').join('\n').replace(/\*\*/g, ''), norm = s => Engine.stripBrand(String(s || '')).replace(/[\s·.,()\[\]-]/g, '').toLowerCase();
   const field = k => { const m = backTxt.match(new RegExp('\\[\\s*' + k + '\\s*\\]\\s*([^\\n]+)')); return m ? m[1].trim() : null; };
   const bName = field('제품명');
   if (bName && c.nameKo && !norm(bName).includes(norm(c.nameKo)) && !norm(c.nameKo).includes(norm(bName))) add('warn', `뒷면 [제품명] ‘${bName}’이 앞면 제품명 ‘${c.nameKo}’과 달라요`, fl);
@@ -1064,7 +1122,7 @@ function preflight() {
   const T = vis.filter(e => e.type === 'text' || e.type === 'flow'), G = vis.filter(e => ['icon', 'barcode', 'recycle', 'vec', 'image', 'logo', 'food'].includes(e.type) && !freeEl(e));
   const hit = (p, q) => p.x < q.x + q.w - 0.2 && q.x < p.x + p.w - 0.2 && p.y < q.y + q.h - 0.2 && q.y < p.y + p.h - 0.2;
   const ov = new Set();
-  for (const t of T) { const p = Engine.elBox(t, BRAND); for (const g of [...G, ...T]) { if (g === t || (g.after === t.id || t.after === g.id)) continue; if (hit(p, Engine.elBox(g, BRAND))) { ov.add(t); ov.add(g); } } }
+  for (const t of T) { const p = Engine.elBox(t, BRAND); for (const g of [...G, ...T]) { if (g === t || (g.after === t.id || t.after === g.id)) continue; const q = Engine.elBox(g, BRAND); if (hit(p, q) && (!t.wrap || flowRects(t).some(r => hit(r, q))) && (!g.wrap || flowRects(g).some(r => hit(r, p)))) { ov.add(t); ov.add(g); } } }
   if (ov.size) add('warn', '글자가 다른 요소와 겹쳐 있어요', [...ov]);
   if (!S.glueBlank && vis.some(e => e.role === 'bg' && e.panel === 'glue')) add('info', '풀칠 자리에 바탕색이 들어가 있어요. 접착이 약해질 수 있어 보통 비워요 (3단계 ‘풀칠 자리 비우기’)');
   if (S.op === false && vis.some(e => !e.hidden && ['text', 'flow', 'barcode', 'recycle'].includes(e.type) && (e.fill === 'black' || e.type === 'barcode'))) add('info', '검정 오버프린트가 꺼져 있어요. 작은 검정 글자·바코드는 판이 어긋나면 흰 테두리가 생길 수 있어요');

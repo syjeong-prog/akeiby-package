@@ -84,7 +84,8 @@
     const toks = [];
     for (const r of runs) for (const tk of r.t.split(/(\s+)/)) if (tk) toks.push({ t: tk, font: r.font, sp: /^\s+$/.test(tk) });
     const lines = []; let cur = [], w = 0;
-    const lw = () => lines.length ? width - (indent || 0) : width;
+    const at = k => typeof width === 'function' ? width(k) : width;   // width가 함수면 줄마다 폭이 다름 (바코드 옆 등)
+    const lw = () => lines.length ? at(lines.length) - (indent || 0) : at(0);
     const push = () => { while (cur.length && cur[cur.length - 1].sp) cur.pop(); lines.push(cur); cur = []; w = 0; };
     for (let tk of toks) {
       if (tk.sp && !cur.length) continue;
@@ -100,10 +101,20 @@
           const sp = cur.slice(k), spw = sp.reduce((s, q) => s + runWidth(q.font, q.t, size, track), 0);
           const chars = Array.from(tk.t); let part = '';
           for (const ch of chars) { if (bw + spw + runWidth(tk.font, part + ch, size, track) > lw() + 1e-6) break; part += ch; }
+          // 바코드 옆처럼 줄마다 폭이 다를 때: 닫는 괄호·마침표만 다음 줄 앞에 떨어지지 않게 한 글자 같이 넘김
+          if (typeof width === 'function' && /^[\])}.,’”]/.test(tk.t.slice(part.length))) part = Array.from(part).slice(0, -1).join('');
           if (part.length >= 1 && part.length < chars.length) { cur.push({ t: part, font: tk.font }); push(); tk = { t: chars.slice(part.length).join(''), font: tk.font }; tw = runWidth(tk.font, tk.t, size, track); cur.push(tk); w = tw; continue; }
         }
       }
+      // 낱말 중간에서 굵기가 바뀐 경우(예: **흡착판**을): 낱말이 두 줄로 갈라지지 않게 앞 조각도 같이 다음 줄로
+      let glue = [], gw = 0;
+      if (!tk.sp && cur.length && !cur[cur.length - 1].sp) {
+        let k = cur.length; while (k && !cur[k - 1].sp) k--;
+        const g = cur.slice(k), w2 = g.reduce((s, q) => s + runWidth(q.font, q.t, size, track), 0);
+        if (k && w2 + tw <= at(lines.length + 1) - (indent || 0)) { glue = g; gw = w2; cur.length = k; }
+      }
       if (cur.length) push();
+      if (glue.length) { cur = [...glue, tk]; w = gw + tw; continue; }
       // word longer than line: split by characters
       if (tw > lw()) {
         let part = '';
@@ -119,6 +130,50 @@
     if (cur.length) push();
     // merge adjacent same-font tokens
     return lines.map(l => l.reduce((a, t) => { const p = a[a.length - 1]; if (p && p.font === t.font) p.t += t.t; else a.push({ t: t.t, font: t.font }); return a; }, []));
+  }
+  // 문단을 상자 너비에 고르게 나눔 (자간 자동 맞춤): 띄어쓰기를 벌리는 대신 줄마다 자간을 조금씩 좁혀 채움.
+  // 문단 전체에서 벌어짐·좁힘이 가장 적은 줄 나눔을 고름. widthAt(k) = k번째 줄 폭(mm), tight = 좁힐 수 있는 최대 자간(1/1000em). 못 나누면 null
+  const CW = new Map();
+  function fitRuns(runs, size, track, widthAt, tight) {
+    const A = [];
+    for (const r of runs) for (const c of Array.from(r.t)) { const sp = /\s/.test(c); if (sp && (!A.length || A[A.length - 1].sp)) continue; const k = r.font + c; let w = CW.get(k); if (w === undefined) CW.set(k, w = runWidth(r.font, c, 1, 0)); A.push({ c: sp ? ' ' : c, font: r.font, w, sp }); }
+    while (A.length && A[A.length - 1].sp) A.pop();
+    const N = A.length; if (!N) return null;
+    const P = [0]; for (const q of A) P.push(P[P.length - 1] + q.w);
+    const HAN = /[가-힣]/, OPEN = /[\[({‘“㈜]/, CLOSE = /[\])}.,!?%’”·:;]/;
+    // e 앞에서 줄을 나눌 때의 벌점 (낱말 사이 0, 한글 낱말 중간은 조금, 그 밖엔 못 나눔)
+    const cut = e => {
+      if (A[e].sp) return /\d/.test((A[e - 2] || {}).c || '') && A[e - 1].c === '.' ? 1 : 0;   // '3.' 만 줄 끝에 남지 않게
+      const p = A[e - 1].c, n = A[e].c; if (A[e - 1].sp || CLOSE.test(n) || OPEN.test(p) || !(HAN.test(n) || HAN.test(p)) || /[A-Za-z0-9]/.test(p + n)) return null;
+      const lone = !A[e - 2] || A[e - 2].sp || !A[e + 1] || A[e + 1].sp || CLOSE.test(A[e + 1].c);   // '제품/은'처럼 한 글자만 떨어지는 곳은 되도록 피함
+      return lone ? 2 : 0.8;
+    };
+    const BP = []; for (let e = 1; e < N; e++) BP.push(cut(e));
+    let cur = new Map([[0, { cost: 0, prev: null }]]), best = null;
+    for (let k = 0; cur.size && k < 400; k++) {
+      const W = widthAt(k) / size, next = new Map();
+      for (const [st, node] of cur) {
+        if (best && node.cost >= best.cost) continue;
+        for (let e = st + 1; e <= N; e++) {
+          const nat = P[e] - P[st] + (e - st - 1) * track / 1000, gaps = Math.max(1, e - st - 1), d = (W - nat) / gaps * 1000;
+          if (d < -tight - 1e-6) break;
+          const c0 = d < 0 && tight ? (d / tight) ** 2 : 0;
+          if (e === N) {   // 마지막 줄: 채우지 않음. 낱말 하나만 달랑 남는 줄은 피함
+            const cost = node.cost + c0 + (k && nat < W * 0.22 ? 3 : 0);
+            if (!best || cost < best.cost) best = { cost, at: e, prev: { at: st, node } };
+            continue;
+          }
+          const pen = BP[e - 1]; if (pen === null) continue;
+          const cost = node.cost + 0.05 + pen + (d > 0 ? (d / 8) ** 2 : c0), to = A[e].sp ? e + 1 : e, old = next.get(to);
+          if (!old || cost < old.cost) next.set(to, { cost, end: e, prev: { at: st, node } });
+        }
+      }
+      cur = next;
+    }
+    if (!best) return null;
+    const lines = []; let end = N, p = best.prev;
+    while (p) { lines.unshift(A.slice(p.at, end).reduce((a, q) => { const l = a[a.length - 1]; if (l && l.font === q.font) l.t += q.c; else a.push({ t: q.c, font: q.font }); return a; }, [])); end = p.node.end; p = p.node.prev; }
+    return lines;
   }
   function lineWidth(line, size, track) { return line.reduce((s, r) => s + runWidth(r.font, r.t, size, track), 0); }
   // 줄을 낱말 단위로 늘어놓음: ws = 띄어쓰기마다 더할 폭(양끝 맞춤)
@@ -231,6 +286,41 @@
     if (i < t.length) out.push({ t: t.slice(i), font: base });
     return out.length ? out : [{ t: '', font: base }];
   }
+  // 문안의 a~b 글자를 굵게 ↔ 원래대로. 줄마다 ** 를 다시 적음. 제목(##)과 [항목 이름]은 원래 굵어서 건너뜀
+  // 돌려주는 값: 바꿀 범위(from~to)와 새 글(text), 바꾼 뒤 선택 범위. 바꿀 글자가 없으면 null
+  function toggleBold(src, a, b) {
+    const from = src.lastIndexOf('\n', a - 1) + 1; let to = src.indexOf('\n', Math.max(a, b - 1)); if (to < 0) to = src.length;
+    let pos = from;
+    const rows = src.slice(from, to).split('\n').map(raw => {
+      const ch = [], put = (s, at, bold) => { for (let k = 0; k < s.length; k++) ch.push({ c: s[k], bold, sel: at + k >= a && at + k < b }); };
+      const re = /\*\*(.+?)\*\*/g; let i = 0, m;
+      while ((m = re.exec(raw))) { put(raw.slice(i, m.index), pos + i, false); put(m[1], pos + m.index + 2, true); i = m.index + m[0].length; }
+      put(raw.slice(i), pos + i, false); pos += raw.length + 1;
+      const t = ch.map(q => q.c).join(''), skip = /^\s*##/.test(t) ? t.length : (/^\s*\[[^\]]+\]\s*/.exec(t) || [''])[0].length;
+      return { raw, ch, skip, hit: ch.filter((q, k) => k >= skip && q.sel && q.c.trim()) };
+    });
+    const hits = rows.flatMap(r => r.hit); if (!hits.length) return null;
+    const on = !hits.every(q => q.bold);
+    let text = '', s0 = -1, s1 = 0;
+    rows.forEach((r, ri) => {
+      if (ri) text += '\n';
+      if (!r.hit.length) { text += r.raw; return; }
+      r.ch.forEach((q, k) => { if (k < r.skip) q.bold = false; else if (q.sel) q.bold = on; });
+      // 굵은 덩어리의 앞뒤 빈칸은 ** 밖으로
+      const n = r.ch.length;
+      for (let k = 0; k < n; k++) if (r.ch[k].bold && !r.ch[k].c.trim() && !(k && r.ch[k - 1].bold)) r.ch[k].bold = false;
+      for (let k = n - 1; k >= 0; k--) if (r.ch[k].bold && !r.ch[k].c.trim() && !(k < n - 1 && r.ch[k + 1].bold)) r.ch[k].bold = false;
+      let open = false; const first = r.ch.indexOf(r.hit[0]), last = r.ch.indexOf(r.hit[r.hit.length - 1]);
+      r.ch.forEach((q, k) => {
+        if (q.bold !== open) { text += '**'; open = q.bold; }
+        if (k === first && s0 < 0) s0 = text.length;
+        text += q.c;
+        if (k === last) s1 = text.length;
+      });
+      if (open) text += '**';
+    });
+    return { from, to, text, selStart: from + s0, selEnd: from + s1 };
+  }
   function flowBlocks(markup, fonts) {
     const FB = (fonts && fonts.body) || 'pt-r', FH = (fonts && fonts.head) || 'pt-b', FK = (fonts && fonts.key) || 'pt-b';
     const B = [];
@@ -245,8 +335,94 @@
     }
     return B;
   }
+  // 문안이 피해 갈 자리(el.avoid, 문안 상자 기준 dx/dy): 상자 안에 걸친 바코드·분리배출·식품용 마크·올린 파일. k = 상자 크기 비율
+  function flowAvoid(el, els, brand, k) {
+    const r = v => Math.round(v * 1000) / 1000, q = Math.max(0.35, Math.min(1, k || 1)), px = 3 * q, py = 1.6 * q, out = [];
+    for (const e of els) {
+      if (e.hidden || !['barcode', 'recycle', 'food', 'image', 'vec'].includes(e.type)) continue;
+      const b = elBox(e, brand), x = b.x - px, y = b.y - py, w = b.w + 2 * px, h = b.h + 2 * py;
+      if (b.x < el.x + el.w && b.x + b.w > el.x && b.y < el.y + el.h && b.y + b.h > el.y) out.push({ dx: r(x - el.x), dy: r(y - el.y), w: r(w), h: r(h) });
+    }
+    return out;
+  }
+  // 바코드 등을 피해 흐르는 배치 (el.wrap): 줄마다 남은 폭을 재서 채움. 남은 폭이 너무 좁으면 그 아래로 내려감
+  function flowLayoutWrap(el, size) {
+    const ncol = el.cols || 1, gut = el.gutter || 5, cw0 = (el.w - gut * (ncol - 1)) / ncol, C = [];
+    for (let c = 0; c < ncol; c++) C.push({ x: el.x + c * (cw0 + gut), y: el.y, w: cw0, h: el.h, fill: el.fill });
+    for (const m of el.more || []) C.push({ x: el.x + m.dx, y: el.y + m.dy, w: m.w, h: m.h, fill: m.fill || el.fill });
+    const base = el.track || 0, tight = Math.max(0, Math.min(38, base + 80));   // 자간 자동 맞춤: 정한 자간에서 최대 38까지, -80보다 좁히지는 않음
+    const lh = size * (el.lh || 1.45), RL = el.rules, av = (el.avoid || []).map(a => ({ x: el.x + a.dx, y: el.y + a.dy, w: a.w, h: a.h }));
+    // (col, y)부터 한 줄이 들어갈 첫 자리. 더 없으면 null
+    const slotAt = (col, y) => {
+      for (;;) {
+        const c = C[col]; if (!c) return null;
+        if (y + lh > c.h + 1e-6) { col++; y = 0; continue; }
+        const t = c.y + y, hits = col < ncol ? av.filter(a => a.y < t + size * 1.12 && a.y + a.h > t && a.x < c.x + c.w && a.x + a.w > c.x).sort((p, q) => p.x - q.x) : [];
+        if (!hits.length) return { col, y, x: c.x, w: c.w };
+        let best = { x: c.x, w: 0 }, x = c.x;
+        for (const a of [...hits, { x: c.x + c.w, w: 0 }]) { if (a.x - x > best.w + 1e-6) best = { x, w: a.x - x }; x = Math.max(x, a.x + a.w); }
+        if (best.w >= Math.min(c.w * 0.9, Math.max(10, size * 5))) return { col, y, x: best.x, w: best.w };
+        y = Math.min(...hits.map(a => a.y + a.h)) - c.y + 1e-4;
+      }
+    };
+    const slotsFrom = s0 => { const A = [s0]; return k => { while (A.length <= k) { const p = A[A.length - 1]; A.push(p.dead ? p : slotAt(p.col, p.y + lh) || { dead: true, w: p.w }); } return A[k]; }; };
+    const blocks = flowBlocks(el.text || '', el.fonts), out = [], rules = [];
+    let col = 0, y = 0, ok = true, lastBase = 0, afterHead = false;
+    for (let i = 0; i < blocks.length && ok; i++) {
+      const b = blocks[i], head = b.kind === 'head';
+      if (b.kind === 'gap') {
+        if (!y) continue;
+        if (!RL) { y += size * 0.55; continue; }
+        if (blocks[i - 1] && blocks[i - 1].kind === 'gap') continue;
+        const ry = lastBase + size * 1.36, th = RL.t || 0.7;
+        if (ry - C[col].y + th > C[col].h) { col++; y = 0; if (col >= C.length) ok = false; continue; }
+        const s = slotAt(col, ry - C[col].y - size * 0.5), on = s && s.col === col ? s : C[col];
+        rules.push({ x: on.x, y: ry, w: on.w, h: th }); y = ry + th + size * 2.0 - C[col].y - size * 0.88; continue;
+      }
+      const sz = head ? size * (el.headScale || 1.08) : size, MW = el.justify !== false && !head ? sz * 0.5 : 0;
+      let s0 = slotAt(col, y + (head && y && !RL ? size * 0.5 : 0));
+      // 제목은 다음 줄과 떨어지지 않게: 다음 줄이 바코드 옆·다음 칸으로 넘어가면 제목도 같이
+      if (head) for (let k = 0; s0 && k < 8; k++) {
+        const y1 = s0.y + lh, s1 = slotAt(s0.col, y1); if (!s1) { if (blocks[i + 1]) s0 = null; break; }
+        if (s1.col === s0.col && Math.abs(s1.x - s0.x) < 0.5 && s1.y - y1 < 0.01) break;
+        s0 = s1;
+      }
+      if (!s0) { ok = false; break; }
+      let slot, lines, trk, fit;
+      const lay = () => {
+        slot = slotsFrom(s0); trk = el.track || 0; const wd = k => slot(k).w;
+        fit = MW && el.fit !== false ? fitRuns(b.runs, sz, trk, wd, tight) : null;
+        if (fit) { lines = fit; return; }
+        lines = wrapRuns(b.runs, sz, trk, wd, 0, MW);
+        if (lines.length === 2 && el.squeeze != null && el.squeeze < trk) { const l2 = wrapRuns(b.runs, sz, el.squeeze, wd, 0, MW); if (l2.length === 1) { lines = l2; trk = el.squeeze; } }
+      };
+      lay();
+      // 단이 여러 개면 문단이 단 사이에서 갈라지지 않게 통째로 다음 단으로 (제목 바로 뒤는 그대로 이어 씀)
+      if (s0.col < ncol - 1 && s0.y > 0 && !afterHead && lines.length && slot(lines.length - 1).col !== s0.col) { s0 = slotAt(s0.col + 1, 0) || s0; lay(); }
+      for (let li = 0; li < lines.length; li++) {
+        const s = slot(li), ln = lines[li]; if (s.dead) { ok = false; break; }
+        let ws = 0, tr = trk;
+        if (fit) {
+          const n = ln.reduce((t, r) => t + Array.from(r.t).length, 0), nsp = ln.reduce((t, r) => t + (r.t.match(/ /g) || []).length, 0), free = s.w - lineWidth(ln, sz, trk) + trk / 1000 * sz;
+          if (free < 0 && n > 1) tr = trk + free / (n - 1) / sz * 1000;   // 넘치는 만큼 자간을 좁힘
+          else if (free > 0 && li < lines.length - 1 && nsp) ws = Math.min(free / nsp, sz * 0.25);   // 남는 자투리만 띄어쓰기에 조금
+        } else if (MW && li < lines.length - 1) { const nsp = ln.reduce((n, r) => n + (r.t.match(/ /g) || []).length, 0), free = s.w - lineWidth(ln, sz, trk); if (nsp && free > 0) ws = Math.min(free / nsp, sz * 1.2); }
+        lastBase = C[s.col].y + s.y + sz * 0.88; col = s.col; y = s.y + lh;
+        out.push({ col, x: s.x, y: lastBase, line: ln, size: sz, fill: C[col].fill, track: tr, ws });
+      }
+      if (head && !RL) y += size * 0.15;
+      afterHead = head;
+    }
+    if (ok && el.endRules && out.length) {
+      const L = out[out.length - 1], c = C[L.col], ry = L.y + size * 1.44, er = el.endRules;
+      if (ry + er.t + er.gap + er.T - c.y > c.h + 1e-6) ok = false;
+      else rules.push({ x: c.x, y: ry, w: c.w, h: er.t }, { x: c.x, y: ry + er.t + er.gap, w: c.w, h: er.T });
+    }
+    return { ok, lines: out, size, rules };
+  }
   // returns {ok, lines:[{col, y, x, line}], size, used}
   function flowLayout(el, size) {
+    if (el.wrap) return flowLayoutWrap(el, size);
     const ncol = el.cols || 1, gut = el.gutter || 5;
     const cw0 = (el.w - gut * (ncol - 1)) / ncol;
     // 칸 목록: 본 칸(여러 단) + 이어지는 칸(el.more: 본 칸 기준 dx/dy, 다른 면으로 이어짐)
@@ -679,7 +855,7 @@
         const ry = bot - mv - rw;
         // 문안 4.5pt: 뒷면에서 넘치면 왼쪽 옆면(흰 글자)으로 이어짐
         const more = L ? [{ dx: L.x0 + SM.h - x, dy: top + SM.v - fy, w: L.x1 - L.x0 - 2 * SM.h, h: H - 2 * SM.v, fill: 'white' }] : [];
-        E.push({ id: id(), blk: 'K-head', type: 'flow', x, y: fy, w: zw, h: Math.max(5, ry - 3 - fy), cols: 1, gutter: 6, auto: false, size: 4.5 * PTMM, maxSize: 4.5 * PTMM, minSize: 4.5 * PTMM, floor: 4.5 * PTMM, lh: 1.32, more, fill: 'navy', text: copy.back || '', bind: 'back' });
+        E.push({ id: id(), blk: 'K-head', type: 'flow', x, y: fy, w: zw, h: Math.max(5, ry - 3 - fy), cols: 1, gutter: 6, wrap: true, auto: false, size: 4.5 * PTMM, maxSize: 4.5 * PTMM, minSize: 4.5 * PTMM, floor: 4.5 * PTMM, lh: 1.32, more, fill: 'navy', text: copy.back || '', bind: 'back' });
         if (copy.recycle !== false) E.push({ id: id(), blk: 'K-foot', type: 'recycle', role: 'recycle', material: copy.material || '종이', sub: copy.materialSub || '', subPt: copy.materialSubPt || 0, x: K.x1 - m - rw, y: ry, w: rw, fill: 'black' });
         if (copy.food) E.push(foodMark(brand, K.x1 - m - rw, ry, rw, E.find(q => q.role === 'recycle')));
       } else {
@@ -702,21 +878,15 @@
       const bw = elBox(bar, brand).w;
       // 분리배출 마크: 바코드 오른쪽에 자리가 없으면 바코드 위 오른쪽으로
       const fw = copy.food && copy.recycle !== false ? foodW(brand, rw) : 0, side = x + bw + 3 + rw + fw <= K.x1 - m, ry = side ? zy + bh - rw : zy - 3 - rw;
-      const flowEnd = side ? zy - 6 : ry - 4;
-      const KF = { id: id(), blk: 'K-head', type: 'flow', x, y: fy, w: zw, h: Math.max(5, flowEnd - fy), cols: a.W > 130 ? 2 : 1, gutter: 6, auto: false, size: 6 * PTMM, maxSize: Math.min(3.4, 2.8 * Math.max(1, s * 0.8)), minSize: 6 * PTMM, fill: 'navy', text: copy.back || '', bind: 'back' };
-      // 6pt로도 뒷면에 다 안 들어가면: 옆면(로고·제품명과 아이콘 사이)으로 흰 글자로 이어서 씀
-      // 바코드 옆 빈 자리(같은 면)를 먼저 이어 쓰는 칸으로
-      const barEl = E.find(q => q.role === 'barcode' && q.blk === 'K-foot');
-      if (barEl) {
-        const bb = elBox(barEl, brand), others = E.filter(q => q.blk === 'K-foot' && q !== barEl).map(q => elBox(q, brand)).filter(b => b.y < bb.y + bb.h && b.y + b.h > bb.y && b.x > bb.x);
-        const rx0 = bb.x + bb.w + 3 * SM.k, rx1 = (others.length ? Math.min(...others.map(b => b.x)) - 3 * SM.k : x + zw);
-        if (rx1 - rx0 > 12) KF.more = [{ dx: rx0 - x, dy: bb.y - fy, w: rx1 - rx0, h: bb.h }];
-      }
-      if (copy.back && !flowFits(KF)) KF.more = [...(KF.more || []), ...sideRoom([L, R], x, fy, 'white')];
+      // 문안 상자는 뒷면 아래 끝까지 크게 하나로: 바코드·마크 자리는 글자가 알아서 비켜 감 (wrap)
+      const KF = { id: id(), blk: 'K-head', type: 'flow', x, y: fy, w: zw, h: Math.max(5, bot - mv - fy), cols: a.W > 130 ? 2 : 1, gutter: 6, wrap: true, auto: false, size: 6 * PTMM, maxSize: Math.min(3.4, 2.8 * Math.max(1, s * 0.8)), minSize: 6 * PTMM, fill: 'navy', text: copy.back || '', bind: 'back' };
       E.push(KF);
       E.push(bar);
       if (copy.recycle !== false) E.push({ id: id(), blk: 'K-foot', type: 'recycle', role: 'recycle', material: copy.material || '종이', sub: copy.materialSub || '', subPt: copy.materialSubPt || 0, x: K.x1 - m - rw, y: ry, w: rw, fill: 'black' });
       if (copy.food) E.push(foodMark(brand, K.x1 - m - rw, ry, rw, E.find(q => q.role === 'recycle')));
+      KF.avoid = flowAvoid(KF, E, brand, SM.k);
+      // 바코드 옆까지 채워도 다 안 들어가면: 옆면(로고·제품명과 아이콘 사이)으로 흰 글자로 이어서 씀
+      if (copy.back && !flowFits(KF)) { const more = sideRoom([L, R], x, fy, 'white'); if (more.length) KF.more = more; }
       }
     }
     // 택배 상자형(뚜껑 판 없이 앞뒤 날개가 가운데서 만남): 앞쪽 윗날개 가운데에 로고 (닫으면 윗면 앞쪽, 앞에서 바로 읽힘)
@@ -1031,6 +1201,6 @@
     return await doc.save();
   }
 
-  const api = { CS_DEFAULT, splitCS, recKey, safe, topFlapZone, stripBrand, stack, ean13, pantoneChip, parseD, toD, xform, rectCmds, bboxOf, setFonts, runWidth, runCmds, wrapRuns, parseSlide, normQty, flowBlocks, flowLayout, fitFlow, prims, elBox, buildTemplate, exportPDF, PT };
+  const api = { CS_DEFAULT, splitCS, flowAvoid, toggleBold, textLines, recKey, safe, topFlapZone, stripBrand, stack, ean13, pantoneChip, parseD, toD, xform, rectCmds, bboxOf, setFonts, runWidth, runCmds, wrapRuns, parseSlide, normQty, flowBlocks, flowLayout, fitFlow, prims, elBox, buildTemplate, exportPDF, PT };
   if (typeof module !== 'undefined') module.exports = api; else root.Engine = api;
 })(this);

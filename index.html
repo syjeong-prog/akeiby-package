@@ -186,6 +186,8 @@ input[type=text],input[type=number],select,textarea{border-radius:10px;border-co
 input[type=text]:focus,input[type=number]:focus,select:focus,textarea:focus{outline:0;border-color:var(--brand);box-shadow:0 0 0 3px color-mix(in srgb,var(--brand) 18%,transparent);background:var(--panel)}
 .btn{border-radius:10px;background:var(--brand);box-shadow:var(--sh)}
 .btn.alt{box-shadow:none}
+.autoRow{display:flex;align-items:center;justify-content:space-between;gap:6px}.autoRow .chk{min-width:0}
+.boldBtn{min-height:32px;padding:5px 9px;font-size:13px;font-weight:500;white-space:nowrap;flex:none}.boldBtn b{font-weight:900}
 .drop{border-radius:var(--r);border-color:color-mix(in srgb,var(--brand) 30%,var(--line));background:color-mix(in srgb,var(--brand) 4%,var(--panel));transition:background .12s,border-color .12s}
 .drop:hover,.drop.on{border-color:var(--brand);background:color-mix(in srgb,var(--brand) 8%,var(--panel));color:var(--ink)}
 .filebtn{border-radius:10px;background:var(--panel);transition:border-color .12s,background .12s}
@@ -696,7 +698,8 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
     const toks = [];
     for (const r of runs) for (const tk of r.t.split(/(\s+)/)) if (tk) toks.push({ t: tk, font: r.font, sp: /^\s+$/.test(tk) });
     const lines = []; let cur = [], w = 0;
-    const lw = () => lines.length ? width - (indent || 0) : width;
+    const at = k => typeof width === 'function' ? width(k) : width;   // width가 함수면 줄마다 폭이 다름 (바코드 옆 등)
+    const lw = () => lines.length ? at(lines.length) - (indent || 0) : at(0);
     const push = () => { while (cur.length && cur[cur.length - 1].sp) cur.pop(); lines.push(cur); cur = []; w = 0; };
     for (let tk of toks) {
       if (tk.sp && !cur.length) continue;
@@ -712,10 +715,20 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
           const sp = cur.slice(k), spw = sp.reduce((s, q) => s + runWidth(q.font, q.t, size, track), 0);
           const chars = Array.from(tk.t); let part = '';
           for (const ch of chars) { if (bw + spw + runWidth(tk.font, part + ch, size, track) > lw() + 1e-6) break; part += ch; }
+          // 바코드 옆처럼 줄마다 폭이 다를 때: 닫는 괄호·마침표만 다음 줄 앞에 떨어지지 않게 한 글자 같이 넘김
+          if (typeof width === 'function' && /^[\])}.,’”]/.test(tk.t.slice(part.length))) part = Array.from(part).slice(0, -1).join('');
           if (part.length >= 1 && part.length < chars.length) { cur.push({ t: part, font: tk.font }); push(); tk = { t: chars.slice(part.length).join(''), font: tk.font }; tw = runWidth(tk.font, tk.t, size, track); cur.push(tk); w = tw; continue; }
         }
       }
+      // 낱말 중간에서 굵기가 바뀐 경우(예: **흡착판**을): 낱말이 두 줄로 갈라지지 않게 앞 조각도 같이 다음 줄로
+      let glue = [], gw = 0;
+      if (!tk.sp && cur.length && !cur[cur.length - 1].sp) {
+        let k = cur.length; while (k && !cur[k - 1].sp) k--;
+        const g = cur.slice(k), w2 = g.reduce((s, q) => s + runWidth(q.font, q.t, size, track), 0);
+        if (k && w2 + tw <= at(lines.length + 1) - (indent || 0)) { glue = g; gw = w2; cur.length = k; }
+      }
       if (cur.length) push();
+      if (glue.length) { cur = [...glue, tk]; w = gw + tw; continue; }
       // word longer than line: split by characters
       if (tw > lw()) {
         let part = '';
@@ -731,6 +744,50 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
     if (cur.length) push();
     // merge adjacent same-font tokens
     return lines.map(l => l.reduce((a, t) => { const p = a[a.length - 1]; if (p && p.font === t.font) p.t += t.t; else a.push({ t: t.t, font: t.font }); return a; }, []));
+  }
+  // 문단을 상자 너비에 고르게 나눔 (자간 자동 맞춤): 띄어쓰기를 벌리는 대신 줄마다 자간을 조금씩 좁혀 채움.
+  // 문단 전체에서 벌어짐·좁힘이 가장 적은 줄 나눔을 고름. widthAt(k) = k번째 줄 폭(mm), tight = 좁힐 수 있는 최대 자간(1/1000em). 못 나누면 null
+  const CW = new Map();
+  function fitRuns(runs, size, track, widthAt, tight) {
+    const A = [];
+    for (const r of runs) for (const c of Array.from(r.t)) { const sp = /\s/.test(c); if (sp && (!A.length || A[A.length - 1].sp)) continue; const k = r.font + c; let w = CW.get(k); if (w === undefined) CW.set(k, w = runWidth(r.font, c, 1, 0)); A.push({ c: sp ? ' ' : c, font: r.font, w, sp }); }
+    while (A.length && A[A.length - 1].sp) A.pop();
+    const N = A.length; if (!N) return null;
+    const P = [0]; for (const q of A) P.push(P[P.length - 1] + q.w);
+    const HAN = /[가-힣]/, OPEN = /[\[({‘“㈜]/, CLOSE = /[\])}.,!?%’”·:;]/;
+    // e 앞에서 줄을 나눌 때의 벌점 (낱말 사이 0, 한글 낱말 중간은 조금, 그 밖엔 못 나눔)
+    const cut = e => {
+      if (A[e].sp) return /\d/.test((A[e - 2] || {}).c || '') && A[e - 1].c === '.' ? 1 : 0;   // '3.' 만 줄 끝에 남지 않게
+      const p = A[e - 1].c, n = A[e].c; if (A[e - 1].sp || CLOSE.test(n) || OPEN.test(p) || !(HAN.test(n) || HAN.test(p)) || /[A-Za-z0-9]/.test(p + n)) return null;
+      const lone = !A[e - 2] || A[e - 2].sp || !A[e + 1] || A[e + 1].sp || CLOSE.test(A[e + 1].c);   // '제품/은'처럼 한 글자만 떨어지는 곳은 되도록 피함
+      return lone ? 2 : 0.8;
+    };
+    const BP = []; for (let e = 1; e < N; e++) BP.push(cut(e));
+    let cur = new Map([[0, { cost: 0, prev: null }]]), best = null;
+    for (let k = 0; cur.size && k < 400; k++) {
+      const W = widthAt(k) / size, next = new Map();
+      for (const [st, node] of cur) {
+        if (best && node.cost >= best.cost) continue;
+        for (let e = st + 1; e <= N; e++) {
+          const nat = P[e] - P[st] + (e - st - 1) * track / 1000, gaps = Math.max(1, e - st - 1), d = (W - nat) / gaps * 1000;
+          if (d < -tight - 1e-6) break;
+          const c0 = d < 0 && tight ? (d / tight) ** 2 : 0;
+          if (e === N) {   // 마지막 줄: 채우지 않음. 낱말 하나만 달랑 남는 줄은 피함
+            const cost = node.cost + c0 + (k && nat < W * 0.22 ? 3 : 0);
+            if (!best || cost < best.cost) best = { cost, at: e, prev: { at: st, node } };
+            continue;
+          }
+          const pen = BP[e - 1]; if (pen === null) continue;
+          const cost = node.cost + 0.05 + pen + (d > 0 ? (d / 8) ** 2 : c0), to = A[e].sp ? e + 1 : e, old = next.get(to);
+          if (!old || cost < old.cost) next.set(to, { cost, end: e, prev: { at: st, node } });
+        }
+      }
+      cur = next;
+    }
+    if (!best) return null;
+    const lines = []; let end = N, p = best.prev;
+    while (p) { lines.unshift(A.slice(p.at, end).reduce((a, q) => { const l = a[a.length - 1]; if (l && l.font === q.font) l.t += q.c; else a.push({ t: q.c, font: q.font }); return a; }, [])); end = p.node.end; p = p.node.prev; }
+    return lines;
   }
   function lineWidth(line, size, track) { return line.reduce((s, r) => s + runWidth(r.font, r.t, size, track), 0); }
   // 줄을 낱말 단위로 늘어놓음: ws = 띄어쓰기마다 더할 폭(양끝 맞춤)
@@ -843,6 +900,41 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
     if (i < t.length) out.push({ t: t.slice(i), font: base });
     return out.length ? out : [{ t: '', font: base }];
   }
+  // 문안의 a~b 글자를 굵게 ↔ 원래대로. 줄마다 ** 를 다시 적음. 제목(##)과 [항목 이름]은 원래 굵어서 건너뜀
+  // 돌려주는 값: 바꿀 범위(from~to)와 새 글(text), 바꾼 뒤 선택 범위. 바꿀 글자가 없으면 null
+  function toggleBold(src, a, b) {
+    const from = src.lastIndexOf('\n', a - 1) + 1; let to = src.indexOf('\n', Math.max(a, b - 1)); if (to < 0) to = src.length;
+    let pos = from;
+    const rows = src.slice(from, to).split('\n').map(raw => {
+      const ch = [], put = (s, at, bold) => { for (let k = 0; k < s.length; k++) ch.push({ c: s[k], bold, sel: at + k >= a && at + k < b }); };
+      const re = /\*\*(.+?)\*\*/g; let i = 0, m;
+      while ((m = re.exec(raw))) { put(raw.slice(i, m.index), pos + i, false); put(m[1], pos + m.index + 2, true); i = m.index + m[0].length; }
+      put(raw.slice(i), pos + i, false); pos += raw.length + 1;
+      const t = ch.map(q => q.c).join(''), skip = /^\s*##/.test(t) ? t.length : (/^\s*\[[^\]]+\]\s*/.exec(t) || [''])[0].length;
+      return { raw, ch, skip, hit: ch.filter((q, k) => k >= skip && q.sel && q.c.trim()) };
+    });
+    const hits = rows.flatMap(r => r.hit); if (!hits.length) return null;
+    const on = !hits.every(q => q.bold);
+    let text = '', s0 = -1, s1 = 0;
+    rows.forEach((r, ri) => {
+      if (ri) text += '\n';
+      if (!r.hit.length) { text += r.raw; return; }
+      r.ch.forEach((q, k) => { if (k < r.skip) q.bold = false; else if (q.sel) q.bold = on; });
+      // 굵은 덩어리의 앞뒤 빈칸은 ** 밖으로
+      const n = r.ch.length;
+      for (let k = 0; k < n; k++) if (r.ch[k].bold && !r.ch[k].c.trim() && !(k && r.ch[k - 1].bold)) r.ch[k].bold = false;
+      for (let k = n - 1; k >= 0; k--) if (r.ch[k].bold && !r.ch[k].c.trim() && !(k < n - 1 && r.ch[k + 1].bold)) r.ch[k].bold = false;
+      let open = false; const first = r.ch.indexOf(r.hit[0]), last = r.ch.indexOf(r.hit[r.hit.length - 1]);
+      r.ch.forEach((q, k) => {
+        if (q.bold !== open) { text += '**'; open = q.bold; }
+        if (k === first && s0 < 0) s0 = text.length;
+        text += q.c;
+        if (k === last) s1 = text.length;
+      });
+      if (open) text += '**';
+    });
+    return { from, to, text, selStart: from + s0, selEnd: from + s1 };
+  }
   function flowBlocks(markup, fonts) {
     const FB = (fonts && fonts.body) || 'pt-r', FH = (fonts && fonts.head) || 'pt-b', FK = (fonts && fonts.key) || 'pt-b';
     const B = [];
@@ -857,8 +949,94 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
     }
     return B;
   }
+  // 문안이 피해 갈 자리(el.avoid, 문안 상자 기준 dx/dy): 상자 안에 걸친 바코드·분리배출·식품용 마크·올린 파일. k = 상자 크기 비율
+  function flowAvoid(el, els, brand, k) {
+    const r = v => Math.round(v * 1000) / 1000, q = Math.max(0.35, Math.min(1, k || 1)), px = 3 * q, py = 1.6 * q, out = [];
+    for (const e of els) {
+      if (e.hidden || !['barcode', 'recycle', 'food', 'image', 'vec'].includes(e.type)) continue;
+      const b = elBox(e, brand), x = b.x - px, y = b.y - py, w = b.w + 2 * px, h = b.h + 2 * py;
+      if (b.x < el.x + el.w && b.x + b.w > el.x && b.y < el.y + el.h && b.y + b.h > el.y) out.push({ dx: r(x - el.x), dy: r(y - el.y), w: r(w), h: r(h) });
+    }
+    return out;
+  }
+  // 바코드 등을 피해 흐르는 배치 (el.wrap): 줄마다 남은 폭을 재서 채움. 남은 폭이 너무 좁으면 그 아래로 내려감
+  function flowLayoutWrap(el, size) {
+    const ncol = el.cols || 1, gut = el.gutter || 5, cw0 = (el.w - gut * (ncol - 1)) / ncol, C = [];
+    for (let c = 0; c < ncol; c++) C.push({ x: el.x + c * (cw0 + gut), y: el.y, w: cw0, h: el.h, fill: el.fill });
+    for (const m of el.more || []) C.push({ x: el.x + m.dx, y: el.y + m.dy, w: m.w, h: m.h, fill: m.fill || el.fill });
+    const base = el.track || 0, tight = Math.max(0, Math.min(38, base + 80));   // 자간 자동 맞춤: 정한 자간에서 최대 38까지, -80보다 좁히지는 않음
+    const lh = size * (el.lh || 1.45), RL = el.rules, av = (el.avoid || []).map(a => ({ x: el.x + a.dx, y: el.y + a.dy, w: a.w, h: a.h }));
+    // (col, y)부터 한 줄이 들어갈 첫 자리. 더 없으면 null
+    const slotAt = (col, y) => {
+      for (;;) {
+        const c = C[col]; if (!c) return null;
+        if (y + lh > c.h + 1e-6) { col++; y = 0; continue; }
+        const t = c.y + y, hits = col < ncol ? av.filter(a => a.y < t + size * 1.12 && a.y + a.h > t && a.x < c.x + c.w && a.x + a.w > c.x).sort((p, q) => p.x - q.x) : [];
+        if (!hits.length) return { col, y, x: c.x, w: c.w };
+        let best = { x: c.x, w: 0 }, x = c.x;
+        for (const a of [...hits, { x: c.x + c.w, w: 0 }]) { if (a.x - x > best.w + 1e-6) best = { x, w: a.x - x }; x = Math.max(x, a.x + a.w); }
+        if (best.w >= Math.min(c.w * 0.9, Math.max(10, size * 5))) return { col, y, x: best.x, w: best.w };
+        y = Math.min(...hits.map(a => a.y + a.h)) - c.y + 1e-4;
+      }
+    };
+    const slotsFrom = s0 => { const A = [s0]; return k => { while (A.length <= k) { const p = A[A.length - 1]; A.push(p.dead ? p : slotAt(p.col, p.y + lh) || { dead: true, w: p.w }); } return A[k]; }; };
+    const blocks = flowBlocks(el.text || '', el.fonts), out = [], rules = [];
+    let col = 0, y = 0, ok = true, lastBase = 0, afterHead = false;
+    for (let i = 0; i < blocks.length && ok; i++) {
+      const b = blocks[i], head = b.kind === 'head';
+      if (b.kind === 'gap') {
+        if (!y) continue;
+        if (!RL) { y += size * 0.55; continue; }
+        if (blocks[i - 1] && blocks[i - 1].kind === 'gap') continue;
+        const ry = lastBase + size * 1.36, th = RL.t || 0.7;
+        if (ry - C[col].y + th > C[col].h) { col++; y = 0; if (col >= C.length) ok = false; continue; }
+        const s = slotAt(col, ry - C[col].y - size * 0.5), on = s && s.col === col ? s : C[col];
+        rules.push({ x: on.x, y: ry, w: on.w, h: th }); y = ry + th + size * 2.0 - C[col].y - size * 0.88; continue;
+      }
+      const sz = head ? size * (el.headScale || 1.08) : size, MW = el.justify !== false && !head ? sz * 0.5 : 0;
+      let s0 = slotAt(col, y + (head && y && !RL ? size * 0.5 : 0));
+      // 제목은 다음 줄과 떨어지지 않게: 다음 줄이 바코드 옆·다음 칸으로 넘어가면 제목도 같이
+      if (head) for (let k = 0; s0 && k < 8; k++) {
+        const y1 = s0.y + lh, s1 = slotAt(s0.col, y1); if (!s1) { if (blocks[i + 1]) s0 = null; break; }
+        if (s1.col === s0.col && Math.abs(s1.x - s0.x) < 0.5 && s1.y - y1 < 0.01) break;
+        s0 = s1;
+      }
+      if (!s0) { ok = false; break; }
+      let slot, lines, trk, fit;
+      const lay = () => {
+        slot = slotsFrom(s0); trk = el.track || 0; const wd = k => slot(k).w;
+        fit = MW && el.fit !== false ? fitRuns(b.runs, sz, trk, wd, tight) : null;
+        if (fit) { lines = fit; return; }
+        lines = wrapRuns(b.runs, sz, trk, wd, 0, MW);
+        if (lines.length === 2 && el.squeeze != null && el.squeeze < trk) { const l2 = wrapRuns(b.runs, sz, el.squeeze, wd, 0, MW); if (l2.length === 1) { lines = l2; trk = el.squeeze; } }
+      };
+      lay();
+      // 단이 여러 개면 문단이 단 사이에서 갈라지지 않게 통째로 다음 단으로 (제목 바로 뒤는 그대로 이어 씀)
+      if (s0.col < ncol - 1 && s0.y > 0 && !afterHead && lines.length && slot(lines.length - 1).col !== s0.col) { s0 = slotAt(s0.col + 1, 0) || s0; lay(); }
+      for (let li = 0; li < lines.length; li++) {
+        const s = slot(li), ln = lines[li]; if (s.dead) { ok = false; break; }
+        let ws = 0, tr = trk;
+        if (fit) {
+          const n = ln.reduce((t, r) => t + Array.from(r.t).length, 0), nsp = ln.reduce((t, r) => t + (r.t.match(/ /g) || []).length, 0), free = s.w - lineWidth(ln, sz, trk) + trk / 1000 * sz;
+          if (free < 0 && n > 1) tr = trk + free / (n - 1) / sz * 1000;   // 넘치는 만큼 자간을 좁힘
+          else if (free > 0 && li < lines.length - 1 && nsp) ws = Math.min(free / nsp, sz * 0.25);   // 남는 자투리만 띄어쓰기에 조금
+        } else if (MW && li < lines.length - 1) { const nsp = ln.reduce((n, r) => n + (r.t.match(/ /g) || []).length, 0), free = s.w - lineWidth(ln, sz, trk); if (nsp && free > 0) ws = Math.min(free / nsp, sz * 1.2); }
+        lastBase = C[s.col].y + s.y + sz * 0.88; col = s.col; y = s.y + lh;
+        out.push({ col, x: s.x, y: lastBase, line: ln, size: sz, fill: C[col].fill, track: tr, ws });
+      }
+      if (head && !RL) y += size * 0.15;
+      afterHead = head;
+    }
+    if (ok && el.endRules && out.length) {
+      const L = out[out.length - 1], c = C[L.col], ry = L.y + size * 1.44, er = el.endRules;
+      if (ry + er.t + er.gap + er.T - c.y > c.h + 1e-6) ok = false;
+      else rules.push({ x: c.x, y: ry, w: c.w, h: er.t }, { x: c.x, y: ry + er.t + er.gap, w: c.w, h: er.T });
+    }
+    return { ok, lines: out, size, rules };
+  }
   // returns {ok, lines:[{col, y, x, line}], size, used}
   function flowLayout(el, size) {
+    if (el.wrap) return flowLayoutWrap(el, size);
     const ncol = el.cols || 1, gut = el.gutter || 5;
     const cw0 = (el.w - gut * (ncol - 1)) / ncol;
     // 칸 목록: 본 칸(여러 단) + 이어지는 칸(el.more: 본 칸 기준 dx/dy, 다른 면으로 이어짐)
@@ -1291,7 +1469,7 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
         const ry = bot - mv - rw;
         // 문안 4.5pt: 뒷면에서 넘치면 왼쪽 옆면(흰 글자)으로 이어짐
         const more = L ? [{ dx: L.x0 + SM.h - x, dy: top + SM.v - fy, w: L.x1 - L.x0 - 2 * SM.h, h: H - 2 * SM.v, fill: 'white' }] : [];
-        E.push({ id: id(), blk: 'K-head', type: 'flow', x, y: fy, w: zw, h: Math.max(5, ry - 3 - fy), cols: 1, gutter: 6, auto: false, size: 4.5 * PTMM, maxSize: 4.5 * PTMM, minSize: 4.5 * PTMM, floor: 4.5 * PTMM, lh: 1.32, more, fill: 'navy', text: copy.back || '', bind: 'back' });
+        E.push({ id: id(), blk: 'K-head', type: 'flow', x, y: fy, w: zw, h: Math.max(5, ry - 3 - fy), cols: 1, gutter: 6, wrap: true, auto: false, size: 4.5 * PTMM, maxSize: 4.5 * PTMM, minSize: 4.5 * PTMM, floor: 4.5 * PTMM, lh: 1.32, more, fill: 'navy', text: copy.back || '', bind: 'back' });
         if (copy.recycle !== false) E.push({ id: id(), blk: 'K-foot', type: 'recycle', role: 'recycle', material: copy.material || '종이', sub: copy.materialSub || '', subPt: copy.materialSubPt || 0, x: K.x1 - m - rw, y: ry, w: rw, fill: 'black' });
         if (copy.food) E.push(foodMark(brand, K.x1 - m - rw, ry, rw, E.find(q => q.role === 'recycle')));
       } else {
@@ -1314,21 +1492,15 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
       const bw = elBox(bar, brand).w;
       // 분리배출 마크: 바코드 오른쪽에 자리가 없으면 바코드 위 오른쪽으로
       const fw = copy.food && copy.recycle !== false ? foodW(brand, rw) : 0, side = x + bw + 3 + rw + fw <= K.x1 - m, ry = side ? zy + bh - rw : zy - 3 - rw;
-      const flowEnd = side ? zy - 6 : ry - 4;
-      const KF = { id: id(), blk: 'K-head', type: 'flow', x, y: fy, w: zw, h: Math.max(5, flowEnd - fy), cols: a.W > 130 ? 2 : 1, gutter: 6, auto: false, size: 6 * PTMM, maxSize: Math.min(3.4, 2.8 * Math.max(1, s * 0.8)), minSize: 6 * PTMM, fill: 'navy', text: copy.back || '', bind: 'back' };
-      // 6pt로도 뒷면에 다 안 들어가면: 옆면(로고·제품명과 아이콘 사이)으로 흰 글자로 이어서 씀
-      // 바코드 옆 빈 자리(같은 면)를 먼저 이어 쓰는 칸으로
-      const barEl = E.find(q => q.role === 'barcode' && q.blk === 'K-foot');
-      if (barEl) {
-        const bb = elBox(barEl, brand), others = E.filter(q => q.blk === 'K-foot' && q !== barEl).map(q => elBox(q, brand)).filter(b => b.y < bb.y + bb.h && b.y + b.h > bb.y && b.x > bb.x);
-        const rx0 = bb.x + bb.w + 3 * SM.k, rx1 = (others.length ? Math.min(...others.map(b => b.x)) - 3 * SM.k : x + zw);
-        if (rx1 - rx0 > 12) KF.more = [{ dx: rx0 - x, dy: bb.y - fy, w: rx1 - rx0, h: bb.h }];
-      }
-      if (copy.back && !flowFits(KF)) KF.more = [...(KF.more || []), ...sideRoom([L, R], x, fy, 'white')];
+      // 문안 상자는 뒷면 아래 끝까지 크게 하나로: 바코드·마크 자리는 글자가 알아서 비켜 감 (wrap)
+      const KF = { id: id(), blk: 'K-head', type: 'flow', x, y: fy, w: zw, h: Math.max(5, bot - mv - fy), cols: a.W > 130 ? 2 : 1, gutter: 6, wrap: true, auto: false, size: 6 * PTMM, maxSize: Math.min(3.4, 2.8 * Math.max(1, s * 0.8)), minSize: 6 * PTMM, fill: 'navy', text: copy.back || '', bind: 'back' };
       E.push(KF);
       E.push(bar);
       if (copy.recycle !== false) E.push({ id: id(), blk: 'K-foot', type: 'recycle', role: 'recycle', material: copy.material || '종이', sub: copy.materialSub || '', subPt: copy.materialSubPt || 0, x: K.x1 - m - rw, y: ry, w: rw, fill: 'black' });
       if (copy.food) E.push(foodMark(brand, K.x1 - m - rw, ry, rw, E.find(q => q.role === 'recycle')));
+      KF.avoid = flowAvoid(KF, E, brand, SM.k);
+      // 바코드 옆까지 채워도 다 안 들어가면: 옆면(로고·제품명과 아이콘 사이)으로 흰 글자로 이어서 씀
+      if (copy.back && !flowFits(KF)) { const more = sideRoom([L, R], x, fy, 'white'); if (more.length) KF.more = more; }
       }
     }
     // 택배 상자형(뚜껑 판 없이 앞뒤 날개가 가운데서 만남): 앞쪽 윗날개 가운데에 로고 (닫으면 윗면 앞쪽, 앞에서 바로 읽힘)
@@ -1643,7 +1815,7 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
     return await doc.save();
   }
 
-  const api = { CS_DEFAULT, splitCS, recKey, safe, topFlapZone, stripBrand, stack, ean13, pantoneChip, parseD, toD, xform, rectCmds, bboxOf, setFonts, runWidth, runCmds, wrapRuns, parseSlide, normQty, flowBlocks, flowLayout, fitFlow, prims, elBox, buildTemplate, exportPDF, PT };
+  const api = { CS_DEFAULT, splitCS, flowAvoid, toggleBold, textLines, recKey, safe, topFlapZone, stripBrand, stack, ean13, pantoneChip, parseD, toD, xform, rectCmds, bboxOf, setFonts, runWidth, runCmds, wrapRuns, parseSlide, normQty, flowBlocks, flowLayout, fitFlow, prims, elBox, buildTemplate, exportPDF, PT };
   if (typeof module !== 'undefined') module.exports = api; else root.Engine = api;
 })(this);
 
@@ -2088,6 +2260,7 @@ for (const [inp, role, label] of [['fBarImg', 'barcode', '바코드']]) {
 }
 
 /* ---------- layout ---------- */
+const overBox = (p, q) => p.x < q.x + q.w - 0.2 && q.x < p.x + p.w - 0.2 && p.y < q.y + q.h - 0.2 && q.y < p.y + p.h - 0.2;
 function autoLayout() {
   if (!S.a) return;
   formToCopy(); snap();
@@ -2095,7 +2268,9 @@ function autoLayout() {
   const conts = S.els.filter(e => e.type === 'cont');   // 사람이 만든 이어쓰기 칸도 유지
   S.els = Engine.buildTemplate(S.a, S.copy, BRAND);
   for (const im of keep) { const at = S.els.find(e => e.role === im.role); if (at) { const b = Engine.elBox(at, BRAND); im.x = b.x; im.y = b.y + b.h - im.h; S.els = S.els.filter(e => e !== at); } S.els.push(im); }
-  S.els.push(...conts);
+  // 문안 상자가 바코드 옆까지 한 칸으로 넓어졌으니, 그 안에 겹치는 예전 이어쓰기 칸은 뺌
+  const keepC = conts.filter(c => !S.els.some(f => f.type === 'flow' && f.wrap && overBox(c, f)));
+  S.els.push(...keepC);
   setSel([]); render(); inspector(); save();
   const fl = S.els.find(e => e.type === 'flow');
   if (fl && fl._overflow) toast('뒷면 문안이 넘쳐요. 영역을 키우거나 글자를 줄여 주세요', 5000);
@@ -2232,6 +2407,42 @@ function syncCont() {
     if (m.length) f.more = m; else delete f.more;
   }
 }
+// 문안이 피해 갈 바코드·마크 자리: 바코드를 옮기거나 크기를 바꾸면 글자도 바로 따라 비켜 감
+function syncAvoid() {
+  for (const f of S.els) if (f.type === 'flow') { if (!f.wrap) { delete f.avoid; continue; } S.els.forEach(e => { if (e.type === 'barcode' || e.type === 'recycle') primsOf(e); }); f.avoid = Engine.flowAvoid(f, S.els, BRAND, Engine.safe(S.a, BRAND).k); }
+}
+// 피해서 채우기를 켜면: 문안 상자를 같은 면의 바코드·마크 아래 끝까지 늘리고, 안에 들어온 이어쓰기 칸은 합침
+function wrapOn(f) {
+  f.wrap = true;
+  const Z = zones(), z = zoneFor(Engine.elBox(f, BRAND), Z);
+  for (const e of S.els) if (!e.hidden && ['barcode', 'recycle', 'food', 'image', 'vec'].includes(e.type)) { const b = Engine.elBox(e, BRAND); if (zoneFor(b, Z) === z && b.y + b.h > f.y && b.x < f.x + f.w && b.x + b.w > f.x) f.h = Math.max(f.h, Math.min(z.y1, b.y + b.h) - f.y); }
+  f.moreBase = (f.moreBase || []).filter(m => !overBox({ x: f.x + m.dx, y: f.y + m.dy, w: m.w, h: m.h }, f));
+  S.els = S.els.filter(c => c.type !== 'cont' || c.of !== f.id || !overBox(c, f));
+}
+// 문안 글자 줄마다의 자리
+const flowRects = e => Engine.textLines(e).map(L => ({ x: L.x, y: L.y - L.size * 0.9, w: L.line.reduce((t, q) => t + Engine.runWidth(q.font, q.t, L.size, L.track) + (L.ws || 0) * (q.t.match(/ /g) || []).length, 0), h: L.size * 1.15 }));
+// 이어쓰기 칸 안내 글씨: 문안을 가리지 않게 칸 바깥(위 → 아래 → 옆)에서 가장 덜 겹치는 자리에 놓음. 화면에만 보이고 인쇄되지 않음
+function contLabels() {
+  const cs = S.els.filter(e => e.type === 'cont' && !e.hidden); if (!cs.length) return '';
+  const size = 2.2, gap = 0.8, busy = [];
+  for (const e of S.els) {
+    if (e.hidden || e.role === 'bg' || e.role === 'chip') continue;
+    if (e.type === 'cont') busy.push({ x: e.x, y: e.y, w: e.w, h: e.h });
+    else if (e.type === 'flow') busy.push(...flowRects(e));
+    else { primsOf(e); busy.push(Engine.elBox(e, BRAND)); }
+  }
+  let h = '';
+  for (const el of cs) {
+    const fl = S.els.find(f => f.id === el.of), t = `이어쓰기 ${el.n || 1}${fl && fl._overflow ? ' · 아직 넘침' : ''}`;
+    const w = Engine.runWidth('pt-b', t, size, 0) * 1.05, up = el.y - gap - size, dn = el.y + el.h + gap, rx = el.x + el.w - w;
+    const spots = [[el.x, up], [rx, up], [el.x, dn], [rx, dn], [el.x + el.w + gap, el.y], [el.x - gap - w, el.y]].map(([x, y]) => ({ x, y, w, h: size }));
+    const hit = p => busy.reduce((n, b) => n + Math.max(0, Math.min(p.x + p.w, b.x + b.w) - Math.max(p.x, b.x)) * Math.max(0, Math.min(p.y + p.h, b.y + b.h) - Math.max(p.y, b.y)), 0);
+    let best = spots[0], bh = Infinity; for (const p of spots) { const n = hit(p); if (n < bh - 1e-6) { best = p; bh = n; } }
+    busy.push(best);
+    h += `<text data-contlabel x="${best.x}" y="${best.y + size * 0.88}" font-size="${size}" font-weight="700" fill="#00a0e9" pointer-events="none">${t}</text>`;
+  }
+  return h;
+}
 function render() {
   if (!S.g) return;
   syncCont();
@@ -2240,19 +2451,19 @@ function render() {
   cv.append(gArt, gCut, gSel);
   let h = '';
   for (const el of S.els) if (el.after) { const p = S.els.find(e => e.id === el.after); if (p && !p.hidden) { primsOf(p); el.y = p.y + (p.text ? p._h + (el.gap || 0) : 0); } }
-  clampAll();
+  clampAll(); syncAvoid();
   for (const el of S.els) {
     if (el.hidden || (S.glueBlank && el.role === 'bg' && el.panel === 'glue')) continue;
     h += `<g data-id="${esc(el.id)}"${el.lock ? ' data-lock="1"' : ''}>` + (el.clip ? `<clipPath id="cp-${esc(el.id)}"><rect x="${el.clip.x}" y="${el.clip.y}" width="${el.clip.w}" height="${el.clip.h}"/></clipPath><g clip-path="url(#cp-${esc(el.id)})">` : '');
     if (el.type === 'image') h += `<image${S.sep ? ' opacity=".25"' : ''} href="${el.preview}" x="${el.x}" y="${el.y}" width="${el.w}" height="${el.h}" preserveAspectRatio="none"/>`;
     else for (const p of primsOf(el)) if (p.fill && p.cmds.length) { const c = inkHex(p.fill); if (c) h += `<path d="${p.d || Engine.toD(p.cmds)}" fill="${c}"${p.eo ? ' fill-rule="evenodd"' : ''}/>`; }
     if (el.clip) h += '</g>';
-    if (el.type === 'cont') { const fl = S.els.find(f => f.id === el.of); h += `<rect x="${el.x}" y="${el.y}" width="${el.w}" height="${el.h}" fill="rgba(0,160,233,.06)" stroke="#00a0e9" stroke-width="0.35" stroke-dasharray="1.6 1" vector-effect="non-scaling-stroke"/><text x="${el.x + 0.8}" y="${el.y + 3}" font-size="2.6" font-weight="700" fill="#00a0e9" pointer-events="none">이어쓰기 ${el.n || 1}${fl && fl._overflow ? ' · 아직 넘침' : ''}</text>`; }
+    if (el.type === 'cont') { h += `<rect x="${el.x}" y="${el.y}" width="${el.w}" height="${el.h}" fill="rgba(0,160,233,.06)" stroke="#00a0e9" stroke-width="0.35" stroke-dasharray="1.6 1" vector-effect="non-scaling-stroke"/>`; }
     if (el.type === 'flow') h += `<rect x="${el.x}" y="${el.y}" width="${el.w}" height="${el.h}" fill="transparent" stroke="${el._overflow ? '#f2652a' : 'none'}" stroke-width="0.4" stroke-dasharray="2 1"/>`;
     if (!el.lock) { const b = Engine.elBox(el, BRAND); h += `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="transparent"/>`; }
     h += '</g>';
   }
-  gArt.innerHTML = h;
+  gArt.innerHTML = h + contLabels();
   if (S.showCut) {
     let c = '';
     for (const s of (S.a.segs || S.g.segs)) {
@@ -2559,7 +2770,7 @@ function inspector() {
   let h = `<h2 class="ih">${NAMES[kind]}${el.bind ? ' <span class="note">· 문안 연결됨</span>' : ''}</h2>`;
   if (el.type === 'text') h += `<label>내용</label><textarea data-k="text">${esc(el.text)}</textarea><label>글꼴</label><select data-k="font">${Object.entries(FONTS).map(([k, v]) => `<option value="${k}"${el.font === k ? ' selected' : ''}>${v}</option>`).join('')}</select>` + weightBar(el.font) + num('sizePt', el.size / 25.4 * 72, '크기 (pt)', 0.5) + `<label>정렬</label><select data-k="align">${[['left', '왼쪽'], ['center', '가운데'], ['right', '오른쪽']].map(([k, v]) => `<option value="${k}"${(el.align || 'left') === k ? ' selected' : ''}>${v}</option>`).join('')}</select>` + num('track', el.track || 0, '자간 (1/1000em · 음수 = 좁게)', 5) + num('lh', el.lh || 1.3, '행간 (글자 크기의 몇 배 · 기본 1.3)', 0.05) + num('w', el.w || 0, '줄바꿈 너비 mm (0 = 안 바꿈)');
   if (el.type === 'cont') { const fl = S.els.find(f => f.id === el.of); h += num('n', el.n || 1, '이어지는 순서 (1 = 뒷면 다음 첫 칸)', 1) + num('w', el.w, '너비 mm') + num('h', el.h, '높이 mm') + `<label>글자색</label>${sw('fill', el.fill || (fl && fl.fill) || 'navy')}<p class="note">뒷면 문안이 다 안 들어가면 넘친 내용이 순서대로 이 칸에 이어져요. 글자 크기·자간·행간은 뒷면 문안과 같아요. 칸 자체는 인쇄되지 않아요.${fl && fl._overflow ? ' <b>아직 넘쳐요 — 칸을 키우거나 하나 더 만들어 주세요.</b>' : ''}</p>`; }
-  if (el.type === 'flow') h += `<label>문안 <span class="note">## 제목 · 1. 항목 · [키] 값</span></label><textarea data-k="text" style="min-height:220px">${esc(el.text)}</textarea><label class="chk"><input type="checkbox" data-k="auto"${el.auto ? ' checked' : ''}> 영역에 맞게 글자 크기 자동</label>` + num('sizePt', (el.size || 0) / 25.4 * 72, `크기 (pt) · 자동일 땐 ${el.floor != null ? (Math.round(el.floor * 72 / 25.4 * 10) / 10) : 6}pt까지만 줄어요 · 직접 넣으면 더 작게도 돼요` + (el.more && el.more.length ? ' · 넘치면 왼쪽 옆면으로 이어져요' : ''), 0.5) + num('track', el.track || 0, '자간 (1/1000em · 음수 = 좁게)', 5) + num('lh', el.lh || 1.45, '행간 (글자 크기의 몇 배 · 기본 1.45)', 0.05) + num('cols', el.cols || 1, '단 수', 1) + num('w', el.w, '너비 mm') + num('h', el.h, '높이 mm') + (el._overflow ? '<div class="warn">문안이 영역을 넘쳐요. 영역을 키우거나, ＋추가 › 이어쓰기 칸으로 넘친 내용을 다른 곳에 이어 주세요.</div>' : '');
+  if (el.type === 'flow') h += `<label>문안 <span class="note">## 제목 · 1. 항목 · [키] 값</span></label><textarea data-k="text" style="min-height:220px">${esc(el.text)}</textarea><div class="autoRow"><label class="chk"><input type="checkbox" data-k="auto"${el.auto ? ' checked' : ''}> 영역에 맞게 글자 크기 자동</label><button type="button" class="btn alt boldBtn" id="bBold" title="문안을 드래그한 뒤 누르면 굵게, 다시 누르면 원래대로 (Ctrl/⌘+B)"><b>B</b> 볼드</button></div><label class="chk"><input type="checkbox" data-k="wrap"${el.wrap ? ' checked' : ''}> 바코드·마크를 피해서 글자 채우기</label>${el.wrap ? `<label class="chk"><input type="checkbox" data-k="fit"${el.fit !== false ? ' checked' : ''}> 벌어지지 않게 줄마다 자간 자동 맞춤</label>` : ''}` + num('sizePt', (el.size || 0) / 25.4 * 72, `크기 (pt) · 자동일 땐 ${el.floor != null ? (Math.round(el.floor * 72 / 25.4 * 10) / 10) : 6}pt까지만 줄어요 · 직접 넣으면 더 작게도 돼요` + (el.more && el.more.length ? ' · 넘치면 왼쪽 옆면으로 이어져요' : ''), 0.5) + num('track', el.track || 0, '자간 (1/1000em · 음수 = 좁게)', 5) + num('lh', el.lh || 1.45, '행간 (글자 크기의 몇 배 · 기본 1.45)', 0.05) + num('cols', el.cols || 1, '단 수', 1) + num('w', el.w, '너비 mm') + num('h', el.h, '높이 mm') + (el._overflow ? '<div class="warn">문안이 영역을 넘쳐요. 영역을 키우거나, ＋추가 › 이어쓰기 칸으로 넘친 내용을 다른 곳에 이어 주세요.</div>' : '');
   if (el.type === 'logo') h += num('w', el.w, '로고 너비 mm');
   if (el.type === 'icon') h += `<label>아이콘</label><div class="icgrid">${Object.keys(BRAND.icons).map(n => `<button data-icon="${n}" class="${el.name === n ? 'on' : ''}" title="${n}">${iconSvg(n)}</button>`).join('')}</div>` + num('s', el.s, '크기 배율') + `<label>네이비 부분 색</label>${sw('map.navy', (el.map || {}).navy || 'navy')}<label>오렌지 부분 색</label>${sw('map.orange', (el.map || {}).orange || 'orange')}`;
   if (el.type === 'barcode') h += `<label>바코드 번호 (EAN-13)</label><input type="text" data-k="code" value="${esc(el.code || '')}" inputmode="numeric">` + num('scale', el.scale || 1, '배율 (1.0 = 37.3×25.9mm · 0.8 아래는 스캔이 안 될 수 있어요)', 0.05) + num('hk', el.hk || 1, '막대 높이 (1.0 = 100% · Shift+끌기로도 조절)', 0.05) + '<p class="note">인쇄소·유통사 기준 배율을 확인해 주세요. 바코드 파일이 따로 있으면 왼쪽 ‘바코드 파일 올리기’로 바꿀 수 있어요.</p>' + (S.a && S.a.bottom ? '<div class="row" style="margin-top:8px"><button class="btn alt" data-act="barBottom">바닥면으로 옮기기</button></div><p class="note">바닥 판 한가운데에 맞춰 넣어요. 바닥면 여백은 1단계 ‘안전 여백’의 뚜껑·바닥 칸에서 줄일 수 있어요. 인쇄소에 바닥 바코드가 되는지 꼭 확인해 주세요.</p>' : '');
@@ -2583,6 +2794,7 @@ function inspector() {
     inp.addEventListener(ev, () => {
       const k = inp.dataset.k; let v = inp.type === 'checkbox' ? inp.checked : inp.type === 'number' || k === 'rot' ? parseFloat(inp.value) || 0 : inp.value;
       if (k === 'sizePt') { if (el.type === 'flow') el.auto = false; if (v < 1) v = 1; /* 직접 넣은 크기는 그대로(최소 1pt). 자동 맞춤일 때만 최소 크기를 지킴 */ setK(el, 'size', v * 25.4 / 72); render(); save(); if (ev === 'change') inspector(); return; }
+      if (k === 'wrap' && v) { wrapOn(el); render(); inspector(); save(); return; }
       if (k === 'text' && el.bind) delete el.bind;
       if (k === 'w' && el.type === 'text' && !v) v = undefined;
       if (k === 'w' && (el.type === 'image' || el.type === 'vec')) el.h = v * (el.h / el.w);
@@ -2591,6 +2803,12 @@ function inspector() {
       if (inp.type !== 'textarea' && ev === 'change') inspector();
     });
   });
+  if ($('bBold')) {
+    const ta = box.querySelector('textarea[data-k="text"]');
+    $('bBold').onmousedown = e => e.preventDefault();   // 버튼을 눌러도 드래그한 선택이 풀리지 않게
+    $('bBold').onclick = () => boldSel(ta);
+    ta.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.code === 'KeyB') { e.preventDefault(); boldSel(ta); } });
+  }
   bindAlign(box);
   box.querySelectorAll('[data-wt]').forEach(b => b.onclick = () => { snap(); el.font = b.dataset.wt; render(); inspector(); save(); });
   box.querySelectorAll('[data-sc]').forEach(b => b.onclick = () => { snap(); blkOf([el]); scaleSet([el], +b.dataset.sc, 'each'); render(); inspector(); save(); });
@@ -2616,6 +2834,18 @@ function barToBottom(el) {
   el.scale = Math.max(0.8, Math.min(1, zw / 37.29));
   const fullH = (3.08 + 22.85) * el.scale; el.hk = fullH > zh ? Math.max(0.35, (zh / el.scale - 3.08) / 22.85) : 1;
   const b = Engine.elBox(el, BRAND); el.x = (z.x0 + z.x1) / 2 - b.w / 2; el.y = (z.y0 + z.y1) / 2 - b.h / 2;
+}
+// 뒷면 문안에서 드래그한 글자를 굵게/원래대로 (문안에는 **글자** 로 적힘)
+function boldSel(ta) {
+  const a = ta.selectionStart, b = ta.selectionEnd;
+  if (a === b) { ta.focus(); return toast('굵게 할 글자를 문안 칸에서 먼저 드래그해 주세요'); }
+  const r = Engine.toggleBold(ta.value, a, b);
+  if (!r) { ta.focus(); return toast('제목과 [항목 이름]은 원래 굵게 나와요. 다른 글자를 골라 주세요'); }
+  snap(); ta.focus();
+  ta.setSelectionRange(r.from, r.to);
+  // insertText: 칸 안에서 Ctrl+Z로도 되돌릴 수 있음 (input 이벤트가 나서 화면도 같이 바뀜)
+  if (!document.execCommand('insertText', false, r.text)) { ta.setRangeText(r.text, r.from, r.to); ta.dispatchEvent(new Event('input', { bubbles: true })); }
+  ta.setSelectionRange(r.selStart, r.selEnd);
 }
 function setK(el, k, v) { if (k.startsWith('map.')) { el.map = el.map || {}; el.map[k.slice(4)] = v; } else if (v === undefined) delete el[k]; else el[k] = v; }
 function iconSvg(n) { return `<svg viewBox="-2 -28 30 30">${BRAND.icons[n].map(p => `<path d="${p.d}" fill="${BRAND.colors[p.c].hex}"${p.eo ? ' fill-rule="evenodd"' : ''}/>`).join('')}</svg>`; }
@@ -2674,7 +2904,7 @@ function preflight() {
       t._overflow ? null : { label: `${(t.size / PT).toFixed(1)}pt로 맞추기`, run: () => { e.auto = false; e.size = t.size; } });
   }
   // 문안끼리 맞는지: 앞면 제품명·개입수 ↔ 뒷면 [제품명]·[구성]
-  const backTxt = fl.map(e => e.text || '').join('\n'), norm = s => Engine.stripBrand(String(s || '')).replace(/[\s·.,()\[\]-]/g, '').toLowerCase();
+  const backTxt = fl.map(e => e.text || '').join('\n').replace(/\*\*/g, ''), norm = s => Engine.stripBrand(String(s || '')).replace(/[\s·.,()\[\]-]/g, '').toLowerCase();
   const field = k => { const m = backTxt.match(new RegExp('\\[\\s*' + k + '\\s*\\]\\s*([^\\n]+)')); return m ? m[1].trim() : null; };
   const bName = field('제품명');
   if (bName && c.nameKo && !norm(bName).includes(norm(c.nameKo)) && !norm(c.nameKo).includes(norm(bName))) add('warn', `뒷면 [제품명] ‘${bName}’이 앞면 제품명 ‘${c.nameKo}’과 달라요`, fl);
@@ -2715,7 +2945,7 @@ function preflight() {
   const T = vis.filter(e => e.type === 'text' || e.type === 'flow'), G = vis.filter(e => ['icon', 'barcode', 'recycle', 'vec', 'image', 'logo', 'food'].includes(e.type) && !freeEl(e));
   const hit = (p, q) => p.x < q.x + q.w - 0.2 && q.x < p.x + p.w - 0.2 && p.y < q.y + q.h - 0.2 && q.y < p.y + p.h - 0.2;
   const ov = new Set();
-  for (const t of T) { const p = Engine.elBox(t, BRAND); for (const g of [...G, ...T]) { if (g === t || (g.after === t.id || t.after === g.id)) continue; if (hit(p, Engine.elBox(g, BRAND))) { ov.add(t); ov.add(g); } } }
+  for (const t of T) { const p = Engine.elBox(t, BRAND); for (const g of [...G, ...T]) { if (g === t || (g.after === t.id || t.after === g.id)) continue; const q = Engine.elBox(g, BRAND); if (hit(p, q) && (!t.wrap || flowRects(t).some(r => hit(r, q))) && (!g.wrap || flowRects(g).some(r => hit(r, p)))) { ov.add(t); ov.add(g); } } }
   if (ov.size) add('warn', '글자가 다른 요소와 겹쳐 있어요', [...ov]);
   if (!S.glueBlank && vis.some(e => e.role === 'bg' && e.panel === 'glue')) add('info', '풀칠 자리에 바탕색이 들어가 있어요. 접착이 약해질 수 있어 보통 비워요 (3단계 ‘풀칠 자리 비우기’)');
   if (S.op === false && vis.some(e => !e.hidden && ['text', 'flow', 'barcode', 'recycle'].includes(e.type) && (e.fill === 'black' || e.type === 'barcode'))) add('info', '검정 오버프린트가 꺼져 있어요. 작은 검정 글자·바코드는 판이 어긋나면 흰 테두리가 생길 수 있어요');
