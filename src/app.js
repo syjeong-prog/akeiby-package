@@ -455,7 +455,7 @@ function autoLayout() {
   if (!S.a) return;
   formToCopy(); snap();
   const keep = S.els.filter(e => e.type === 'image');   // uploaded marks survive a re-layout
-  const conts = S.els.filter(e => e.type === 'cont');   // 사람이 만든 이어쓰기 칸도 유지
+  const conts = S.els.filter(e => e.type === 'cont' && !e.auto);   // 사람이 만든 이어쓰기 칸도 유지
   S.els = Engine.buildTemplate(S.a, S.copy, BRAND);
   if (S.safeOv && S.safeOv.faces) { const g = Engine.safe(S.a, BRAND); for (const c of S.a.cols) if (S.safeOv.faces[c.role]) shiftFace(c, faceZone(c, g), faceZone(c)); }
   for (const im of keep) { const at = S.els.find(e => e.role === im.role); if (at) { const b = Engine.elBox(at, BRAND); im.x = b.x; im.y = b.y + b.h - im.h; S.els = S.els.filter(e => e !== at); } S.els.push(im); }
@@ -616,6 +616,24 @@ function syncCont() {
   for (const c of S.els) if (c.type === 'cont' && c.fill && !BRAND.colors[c.fill]) c.fill = contFill(c);   /* 브랜드가 바뀌면 그 브랜드 색으로 */
   for (const f of flows) {
     if (f.moreBase === undefined) f.moreBase = f.more || [];
+    // 자동 배치가 만든 이어쓰기 자리(옆면 등)도 보통 이어쓰기 칸으로 바꿔서, 옮기고·크기 바꾸고·지울 수 있게 함
+    if (f.moreBase.length) {
+      const mine = S.els.filter(c => c.type === 'cont' && c.of === f.id), k = f.moreBase.length;
+      for (const c of mine) c.n = (c.n || 1) + k;
+      f.moreBase.forEach((m, i) => {
+        const c = { id: 'ca' + Date.now().toString(36) + i, type: 'cont', of: f.id, n: i + 1, auto: true, x: f.x + m.dx, y: f.y + m.dy, w: m.w, h: m.h, ...(m.fill ? { fill: m.fill } : {}) };
+        // 같은 자리의 제품명·로고 등과 겹치면 그 아래로 내림
+        for (const e of S.els) {
+          if (e.hidden || e === f || e.type === 'cont' || e.role === 'bg' || e.role === 'chip' || e.layer === 'info') continue;
+          primsOf(e); const b = Engine.elBox(e, BRAND);
+          if (b.x < c.x + c.w && b.x + b.w > c.x && b.y < c.y + c.h && b.y + b.h > c.y) {
+            if (b.y + b.h / 2 < c.y + c.h / 2) { const ny = b.y + b.h + 2; c.h -= ny - c.y; c.y = ny; } else c.h = b.y - 2 - c.y;
+          }
+        }
+        if (c.h > 4) S.els.push(c);
+      });
+      f.moreBase = [];
+    }
     const cs = S.els.filter(c => c.type === 'cont' && c.of === f.id && !c.hidden).sort((p, q) => (p.n || 0) - (q.n || 0));
     const m = [...(f.moreBase || []), ...cs.map(c => ({ dx: c.x - f.x, dy: c.y - f.y, w: c.w, h: c.h, ...(c.fill ? { fill: c.fill } : {}) }))];
     if (m.length) f.more = m; else delete f.more;
@@ -659,13 +677,12 @@ function contLabels() {
 }
 function render() {
   if (!S.g) return;
-  syncCont();
   cv.innerHTML = `<rect x="0" y="0" width="${S.g.pageW}" height="${S.g.pageH}" fill="#ffffff"/>`;
   gArt = document.createElementNS(NS, 'g'); gCut = document.createElementNS(NS, 'g'); gSel = document.createElementNS(NS, 'g');
   cv.append(gArt, gCut, gSel);
   let h = '';
   for (const el of S.els) if (el.after) { const p = S.els.find(e => e.id === el.after); if (p && !p.hidden) { primsOf(p); el.y = p.y + (p.text ? p._h + (el.gap || 0) : 0); } }
-  clampAll(); syncAvoid();
+  syncCont(); clampAll(); syncAvoid();
   for (const el of S.els) {
     if (el.hidden || (S.glueBlank && el.role === 'bg' && el.panel === 'glue')) continue;
     h += `<g data-id="${esc(el.id)}"${el.lock ? ' data-lock="1"' : ''}>` + (el.clip ? `<clipPath id="cp-${esc(el.id)}"><rect x="${el.clip.x}" y="${el.clip.y}" width="${el.clip.w}" height="${el.clip.h}"/></clipPath><g clip-path="url(#cp-${esc(el.id)})">` : '');
