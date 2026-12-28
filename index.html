@@ -286,7 +286,7 @@ input[type=text]:focus,input[type=number]:focus,select:focus,textarea:focus{outl
   <svg id="cv" xmlns="http://www.w3.org/2000/svg"></svg>
   <div id="empty"><div><strong>칼선 PDF부터 올려주세요</strong>칼선을 읽으면 면 구성을 찾아 <span id="emptyBrand">아케이바이</span> 디자인을 바로 앉혀요.</div></div>
   <div id="tools" hidden>
-    <span class="addw"><button id="bAdd" aria-haspopup="true">＋ 추가</button><span class="addm" id="addMenu"><button data-add="text">텍스트</button><button data-add="logo">로고</button><button data-add="icon">아이콘</button><button data-add="rect">사각형</button><button data-add="box">표시 영역</button></span></span>
+    <span class="addw"><button id="bAdd" aria-haspopup="true">＋ 추가</button><span class="addm" id="addMenu"><button data-add="text">텍스트</button><button data-add="logo">로고</button><button data-add="icon">아이콘</button><button data-add="rect">사각형</button><button data-add="box">표시 영역</button><button data-add="cont">이어쓰기 칸 (넘친 문안이 여기로)</button></span></span>
     <select id="sepView" title="분판 미리보기" aria-label="분판 미리보기" autocomplete="off"><option value="">컬러</option><option value="c">C 판</option><option value="m">M 판</option><option value="y">Y 판</option><option value="k">K 판</option><option value="s">별색 판</option></select><button id="bPF">검수</button><button id="b3d">3D 보기</button><button id="bCut" title="칼선 숨기기/보이기">칼선 숨기기</button><button id="bShowAll" title="숨긴 요소 모두 보이기">숨긴 요소</button><button id="bUndo" title="실행 취소 (⌘Z)">↶</button><button id="bRedo" title="다시 실행 (⇧⌘Z)">↷</button><button id="bHelp" title="단축키 (?)" onclick="document.getElementById('hp').classList.toggle('on')">?</button><button id="bInsp" class="insp">속성</button>
   </div>
   <div id="zoomui" hidden><button id="zOut">−</button><span id="zPct">100%</span><button id="zIn">＋</button><button id="zFit">맞춤</button></div>
@@ -981,6 +981,7 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
           add(c, (el.map || {})[part.c] || (part.c === 'black' && el.fill ? el.fill : part.c), part.eo);
         }
       }
+    } else if (el.type === 'cont') {   // 이어쓰기 칸: 그 자체는 인쇄되지 않음 (뒷면 문안이 흘러 들어가는 자리)
     } else if (el.type === 'box') {   // barcode / mark placeholder
       const t = 0.25;
       add(rectCmds(el.x, el.y, el.w, el.h), 'white');
@@ -2079,8 +2080,10 @@ function autoLayout() {
   if (!S.a) return;
   formToCopy(); snap();
   const keep = S.els.filter(e => e.type === 'image');   // uploaded marks survive a re-layout
+  const conts = S.els.filter(e => e.type === 'cont');   // 사람이 만든 이어쓰기 칸도 유지
   S.els = Engine.buildTemplate(S.a, S.copy, BRAND);
   for (const im of keep) { const at = S.els.find(e => e.role === im.role); if (at) { const b = Engine.elBox(at, BRAND); im.x = b.x; im.y = b.y + b.h - im.h; S.els = S.els.filter(e => e !== at); } S.els.push(im); }
+  S.els.push(...conts);
   setSel([]); render(); inspector(); save();
   const fl = S.els.find(e => e.type === 'flow');
   if (fl && fl._overflow) toast('뒷면 문안이 넘쳐요. 영역을 키우거나 글자를 줄여 주세요', 5000);
@@ -2205,8 +2208,21 @@ function inkHex(fill) {
   const n = parseInt(hex.slice(1), 16), mix = (v, sh) => Math.round(255 - (255 - ((v >> sh) & 255)) * t);
   return `rgb(${mix(n, 16)},${mix(n, 8)},${mix(n, 0)})`;
 }
+// 이어쓰기 칸(cont): 번호 순서대로 뒷면 문안의 다음 자리가 됨. 자동 배치가 만든 이어쓰기(moreBase) 다음에 붙음
+function syncCont() {
+  const flows = S.els.filter(e => e.type === 'flow'); if (!flows.length) return;
+  for (const c of S.els) if (c.type === 'cont' && !flows.some(f => f.id === c.of)) c.of = flows[0].id;
+  for (const c of S.els) if (c.type === 'cont' && c.fill && !BRAND.colors[c.fill]) c.fill = contFill(c);   /* 브랜드가 바뀌면 그 브랜드 색으로 */
+  for (const f of flows) {
+    if (f.moreBase === undefined) f.moreBase = f.more || [];
+    const cs = S.els.filter(c => c.type === 'cont' && c.of === f.id && !c.hidden).sort((p, q) => (p.n || 0) - (q.n || 0));
+    const m = [...(f.moreBase || []), ...cs.map(c => ({ dx: c.x - f.x, dy: c.y - f.y, w: c.w, h: c.h, ...(c.fill ? { fill: c.fill } : {}) }))];
+    if (m.length) f.more = m; else delete f.more;
+  }
+}
 function render() {
   if (!S.g) return;
+  syncCont();
   cv.innerHTML = `<rect x="0" y="0" width="${S.g.pageW}" height="${S.g.pageH}" fill="#ffffff"/>`;
   gArt = document.createElementNS(NS, 'g'); gCut = document.createElementNS(NS, 'g'); gSel = document.createElementNS(NS, 'g');
   cv.append(gArt, gCut, gSel);
@@ -2219,6 +2235,7 @@ function render() {
     if (el.type === 'image') h += `<image${S.sep ? ' opacity=".25"' : ''} href="${el.preview}" x="${el.x}" y="${el.y}" width="${el.w}" height="${el.h}" preserveAspectRatio="none"/>`;
     else for (const p of primsOf(el)) if (p.fill && p.cmds.length) { const c = inkHex(p.fill); if (c) h += `<path d="${p.d || Engine.toD(p.cmds)}" fill="${c}"${p.eo ? ' fill-rule="evenodd"' : ''}/>`; }
     if (el.clip) h += '</g>';
+    if (el.type === 'cont') { const fl = S.els.find(f => f.id === el.of); h += `<rect x="${el.x}" y="${el.y}" width="${el.w}" height="${el.h}" fill="rgba(0,160,233,.06)" stroke="#00a0e9" stroke-width="0.35" stroke-dasharray="1.6 1" vector-effect="non-scaling-stroke"/><text x="${el.x + 0.8}" y="${el.y + 3}" font-size="2.6" font-weight="700" fill="#00a0e9" pointer-events="none">이어쓰기 ${el.n || 1}${fl && fl._overflow ? ' · 아직 넘침' : ''}</text>`; }
     if (el.type === 'flow') h += `<rect x="${el.x}" y="${el.y}" width="${el.w}" height="${el.h}" fill="transparent" stroke="${el._overflow ? '#f2652a' : 'none'}" stroke-width="0.4" stroke-dasharray="2 1"/>`;
     if (!el.lock) { const b = Engine.elBox(el, BRAND); h += `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="transparent"/>`; }
     h += '</g>';
@@ -2438,15 +2455,27 @@ document.querySelectorAll('[data-add]').forEach(b => b.onclick = () => {
     : k === 'logo' ? (BRAND.logo ? { id, type: 'logo', x: cx - 25, y: cy, w: 50, fill: P0 } : { id, type: 'art', name: 'logo', x: cx - 25, y: cy, w: 50, fill: 'black' })
     : k === 'icon' ? { id, type: 'icon', name: 'kettle', x: cx - 13, y: cy, s: 1, map: {} }
     : k === 'rect' ? { id, type: 'rect', x: cx - 20, y: cy, w: 40, h: 20, fill: 'orange' }
+    : k === 'cont' ? (() => { const fl = S.els.find(q => q.type === 'flow'); if (!fl) return null; const n = 1 + Math.max(0, ...S.els.filter(q => q.type === 'cont' && q.of === fl.id).map(q => q.n || 0)); return { id, type: 'cont', of: fl.id, n, x: cx - 15, y: cy, w: 30, h: 20 }; })()
     : { id, type: 'box', x: cx - 15, y: cy, w: 30, h: 20, label: '표시 영역', stroke: 'black' };
+  if (!el) return toast('뒷면 문안 영역이 있어야 이어쓰기 칸을 만들 수 있어요');
+  if (el.type === 'cont') el.fill = contFill(el);
   S.els.push(el); setSel([id]); render(); inspector(); save();
+  if (el.type === 'cont') toast('뒷면 문안이 넘치면 이 칸으로 이어져요. 끌어서 빈 곳에 놓고 크기를 맞춰 주세요', 5000);
 });
+// 이어쓰기 칸 글자색: 놓인 바탕이 어두우면 흰색, 아니면 문안 색
+function contFill(c) {
+  const fl = S.els.find(q => q.id === c.of), cx = c.x + c.w / 2, cy = c.y + c.h / 2;
+  const bg = [...S.els].reverse().find(q => q.role === 'bg' && cx >= q.x && cx <= q.x + q.w && cy >= q.y && cy <= q.y + q.h);
+  if (!bg) return fl ? fl.fill : 'navy';
+  const hex = (BRAND.colors[bg.fill] || {}).hex || '#fff', n = parseInt(hex.slice(1), 16), lum = ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000;
+  return lum < 110 ? 'white' : (fl ? fl.fill : 'black');
+}
 
 /* ---------- inspector ---------- */
 const FONTS = { 'pt-k': 'Pretendard Black', 'pt-b': 'Pretendard Bold', 'pt-s': 'Pretendard SemiBold', 'pt-m': 'Pretendard Medium', 'pt-r': 'Pretendard Regular' };
 const WEIGHTS = [['pt-r', '레귤러'], ['pt-m', '미디엄'], ['pt-s', '세미볼드'], ['pt-b', '볼드'], ['pt-k', '블랙']];
 const weightBar = cur => `<label>굵기</label><div class="row wb">${WEIGHTS.map(([k, v]) => `<button class="btn alt${cur === k ? ' on' : ''}" data-wt="${k}" style="${cur === k ? 'background:#1f3a93;color:#fff' : ''}">${v}</button>`).join('')}</div>`;
-const NAMES = { vec: '올린 EPS', bg: '배경 면', chip: '팬톤 표기', text: '텍스트', logo: '로고', icon: '아이콘', rect: '사각형', flow: '뒷면 문안 영역', box: '표시 영역', barcode: '바코드', food: '식품용 마크', recycle: '분리배출 표시', image: '올린 파일' };
+const NAMES = { vec: '올린 EPS', bg: '배경 면', chip: '팬톤 표기', text: '텍스트', logo: '로고', icon: '아이콘', rect: '사각형', flow: '뒷면 문안 영역', cont: '이어쓰기 칸', box: '표시 영역', barcode: '바코드', food: '식품용 마크', recycle: '분리배출 표시', image: '올린 파일' };
 // 공식 분리배출 표시 목록 (환경부 도안). 순서: 자주 쓰는 것부터
 const MATS = ['종이', '일반팩', '멸균팩', '유리', '무색페트', '무색페트-바이오', ...['PET', 'HDPE', 'LDPE', 'PP', 'PS', 'OTHER', '바이오PET', '바이오HDPE', '바이오LDPE', '바이오PP', '바이오PS'].flatMap(s => ['플라스틱-' + s]), ...['PET', 'HDPE', 'LDPE', 'PP', 'PS', 'OTHER', '바이오PET', '바이오HDPE', '바이오LDPE', '바이오PP', '바이오PS'].map(s => '비닐류-' + s), '캔류-철', '캔류-알미늄', '도포첩합'];
 const matLabel = k => k === '도포첩합' ? '도포·첩합 (재활용 어려움)' : k.replace('-', ' ');
@@ -2455,7 +2484,7 @@ const matOpts = cur => MATS.map(m => `<option value="${m}"${cur === m ? ' select
 if (!$('cMat').options.length) $('cMat').innerHTML = matOpts(Engine.recKey(S.copy.material, S.copy.materialSub, BRAND) || '종이');
 function normMat(o, mk = 'material', sk = 'sub') { if (MATS.includes(o[mk])) return; const k = Engine.recKey(o[mk], o[sk], BRAND); if (k) { if (k !== o[mk] && k.includes('-')) o[sk] = ''; o[mk] = k; } }
 function sw(key, cur) { return `<div class="sw" data-k="${key}">${Object.entries(BRAND.colors).map(([n, c]) => `<button title="${n}" data-v="${n}" class="${cur === n ? 'on' : ''}" style="background:${c.hex}"></button>`).join('')}</div>`; }
-function num(k, v, lab, step) { return `<label>${lab}</label><input type="number" data-k="${k}" step="${step || 0.1}" value="${(+v || 0).toFixed(2)}">`; }
+function num(k, v, lab, step) { return `<label>${lab}</label><input type="number" data-k="${k}" step="${step || 0.1}" value="${step === 1 ? Math.round(+v || 0) : (+v || 0).toFixed(2)}">`; }
 const ALIGN = [['l', '왼쪽', 'M3 2v12M6 5h8M6 11h5'], ['ch', '가로 가운데', 'M8 2v12M4 5h8M5 11h6'], ['r', '오른쪽', 'M13 2v12M2 5h8M5 11h5'], ['t', '위', 'M2 3h12M5 6v8M11 6v5'], ['cv', '세로 가운데', 'M2 8h12M5 4v8M11 5v6'], ['b', '아래', 'M2 13h12M5 2v8M11 5v5']];
 function alignBar(multi) {
   return `<label>${multi ? '선택한 요소끼리 정렬' : '면 기준 정렬'}</label><div class="abar">${ALIGN.map(([k, t, d]) => `<button data-al="${k}" title="${t} 정렬" aria-label="${t} 정렬"><svg viewBox="0 0 16 16"><path d="${d}"/></svg></button>`).join('')}` +
@@ -2517,7 +2546,8 @@ function inspector() {
   const kind = el.role === 'bg' ? 'bg' : el.role === 'chip' ? 'chip' : el.type;
   let h = `<h2 class="ih">${NAMES[kind]}${el.bind ? ' <span class="note">· 문안 연결됨</span>' : ''}</h2>`;
   if (el.type === 'text') h += `<label>내용</label><textarea data-k="text">${esc(el.text)}</textarea><label>글꼴</label><select data-k="font">${Object.entries(FONTS).map(([k, v]) => `<option value="${k}"${el.font === k ? ' selected' : ''}>${v}</option>`).join('')}</select>` + weightBar(el.font) + num('sizePt', el.size / 25.4 * 72, '크기 (pt)', 0.5) + `<label>정렬</label><select data-k="align">${[['left', '왼쪽'], ['center', '가운데'], ['right', '오른쪽']].map(([k, v]) => `<option value="${k}"${(el.align || 'left') === k ? ' selected' : ''}>${v}</option>`).join('')}</select>` + num('track', el.track || 0, '자간 (1/1000em · 음수 = 좁게)', 5) + num('lh', el.lh || 1.3, '행간 (글자 크기의 몇 배 · 기본 1.3)', 0.05) + num('w', el.w || 0, '줄바꿈 너비 mm (0 = 안 바꿈)');
-  if (el.type === 'flow') h += `<label>문안 <span class="note">## 제목 · 1. 항목 · [키] 값</span></label><textarea data-k="text" style="min-height:220px">${esc(el.text)}</textarea><label class="chk"><input type="checkbox" data-k="auto"${el.auto ? ' checked' : ''}> 영역에 맞게 글자 크기 자동</label>` + num('sizePt', (el.size || 0) / 25.4 * 72, `크기 (pt) · 자동일 땐 ${el.floor != null ? (Math.round(el.floor * 72 / 25.4 * 10) / 10) : 6}pt까지만 줄어요 · 직접 넣으면 더 작게도 돼요` + (el.more && el.more.length ? ' · 넘치면 왼쪽 옆면으로 이어져요' : ''), 0.5) + num('track', el.track || 0, '자간 (1/1000em · 음수 = 좁게)', 5) + num('lh', el.lh || 1.45, '행간 (글자 크기의 몇 배 · 기본 1.45)', 0.05) + num('cols', el.cols || 1, '단 수', 1) + num('w', el.w, '너비 mm') + num('h', el.h, '높이 mm') + (el._overflow ? '<div class="warn">문안이 영역을 넘쳐요. 영역을 키우거나 단 수를 바꿔 주세요.</div>' : '');
+  if (el.type === 'cont') { const fl = S.els.find(f => f.id === el.of); h += num('n', el.n || 1, '이어지는 순서 (1 = 뒷면 다음 첫 칸)', 1) + num('w', el.w, '너비 mm') + num('h', el.h, '높이 mm') + `<label>글자색</label>${sw('fill', el.fill || (fl && fl.fill) || 'navy')}<p class="note">뒷면 문안이 다 안 들어가면 넘친 내용이 순서대로 이 칸에 이어져요. 글자 크기·자간·행간은 뒷면 문안과 같아요. 칸 자체는 인쇄되지 않아요.${fl && fl._overflow ? ' <b>아직 넘쳐요 — 칸을 키우거나 하나 더 만들어 주세요.</b>' : ''}</p>`; }
+  if (el.type === 'flow') h += `<label>문안 <span class="note">## 제목 · 1. 항목 · [키] 값</span></label><textarea data-k="text" style="min-height:220px">${esc(el.text)}</textarea><label class="chk"><input type="checkbox" data-k="auto"${el.auto ? ' checked' : ''}> 영역에 맞게 글자 크기 자동</label>` + num('sizePt', (el.size || 0) / 25.4 * 72, `크기 (pt) · 자동일 땐 ${el.floor != null ? (Math.round(el.floor * 72 / 25.4 * 10) / 10) : 6}pt까지만 줄어요 · 직접 넣으면 더 작게도 돼요` + (el.more && el.more.length ? ' · 넘치면 왼쪽 옆면으로 이어져요' : ''), 0.5) + num('track', el.track || 0, '자간 (1/1000em · 음수 = 좁게)', 5) + num('lh', el.lh || 1.45, '행간 (글자 크기의 몇 배 · 기본 1.45)', 0.05) + num('cols', el.cols || 1, '단 수', 1) + num('w', el.w, '너비 mm') + num('h', el.h, '높이 mm') + (el._overflow ? '<div class="warn">문안이 영역을 넘쳐요. 영역을 키우거나, ＋추가 › 이어쓰기 칸으로 넘친 내용을 다른 곳에 이어 주세요.</div>' : '');
   if (el.type === 'logo') h += num('w', el.w, '로고 너비 mm');
   if (el.type === 'icon') h += `<label>아이콘</label><div class="icgrid">${Object.keys(BRAND.icons).map(n => `<button data-icon="${n}" class="${el.name === n ? 'on' : ''}" title="${n}">${iconSvg(n)}</button>`).join('')}</div>` + num('s', el.s, '크기 배율') + `<label>네이비 부분 색</label>${sw('map.navy', (el.map || {}).navy || 'navy')}<label>오렌지 부분 색</label>${sw('map.orange', (el.map || {}).orange || 'orange')}`;
   if (el.type === 'barcode') h += `<label>바코드 번호 (EAN-13)</label><input type="text" data-k="code" value="${esc(el.code || '')}" inputmode="numeric">` + num('scale', el.scale || 1, '배율 (1.0 = 37.3×25.9mm · 0.8 아래는 스캔이 안 될 수 있어요)', 0.05) + num('hk', el.hk || 1, '막대 높이 (1.0 = 100% · Shift+끌기로도 조절)', 0.05) + '<p class="note">인쇄소·유통사 기준 배율을 확인해 주세요. 바코드 파일이 따로 있으면 왼쪽 ‘바코드 파일 올리기’로 바꿀 수 있어요.</p>' + (S.a && S.a.bottom ? '<div class="row" style="margin-top:8px"><button class="btn alt" data-act="barBottom">바닥면으로 옮기기</button></div><p class="note">바닥 판 한가운데에 맞춰 넣어요. 바닥면 여백은 1단계 ‘안전 여백’의 뚜껑·바닥 칸에서 줄일 수 있어요. 인쇄소에 바닥 바코드가 되는지 꼭 확인해 주세요.</p>' : '');
@@ -2720,6 +2750,7 @@ async function exportFile(ext) {
       try { live = { liveText: true, fontBytes: await liveFonts(), fontkit: window.fontkit }; if (!live.fontkit) throw new Error('fontkit'); }
       catch (er) { live = null; toast('폰트를 받지 못해 글자를 윤곽선으로 저장해요', 5000); }
     } else toast('PDF 만드는 중…', 10000);
+    syncCont();
     const pdf = await Engine.exportPDF(PDFLib, { pageW: S.g.pageW, pageH: S.g.pageH, dielineBytes: S.file.bytes.slice(), elements: els, brand: BRAND, spot: S.spot, overprintBlack: S.op !== false, ...(live || {}) });
     download(fileName('인쇄') + '.' + ext, pdf, ext === 'ai' ? 'application/postscript' : 'application/pdf');
     toast(`저장했어요 (수정 차수 v${S.rev})`, 2500); save();

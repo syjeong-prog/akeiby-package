@@ -381,6 +381,7 @@
           add(c, (el.map || {})[part.c] || (part.c === 'black' && el.fill ? el.fill : part.c), part.eo);
         }
       }
+    } else if (el.type === 'cont') {   // 이어쓰기 칸: 그 자체는 인쇄되지 않음 (뒷면 문안이 흘러 들어가는 자리)
     } else if (el.type === 'box') {   // barcode / mark placeholder
       const t = 0.25;
       add(rectCmds(el.x, el.y, el.w, el.h), 'white');
