@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<script>try{if(sessionStorage.getItem('ak-start'))document.documentElement.classList.add('skiphome')}catch(e){}</script>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>단상자 인쇄파일 자동 작업기</title>
+<meta name="description" content="아케이바이 단상자 패키지를 칼선 PDF와 구글 슬라이드 문안으로 자동 배치하는 작업 도구입니다. 칼선을 올리고 슬라이드 링크와 번호를 넣으면 아케이라인 시안1 디자인이 앞면, 옆면, 뒷면, 뚜껑에 자동으로 앉고, 캔버스에서 요소를 끌어 옮기거나 문안을 고친 뒤 인쇄용 PDF와 미리보기 PNG로 저장합니다. 패키지 디자인 자동화, 다이라인 편집기와 비슷한 도구입니다.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f3f4f8,#14161d);--panel:light-dark(#ffffff,#1c1f28);--ink:light-dark(#141a33,#e9ebf3);--mute:light-dark(#5d6580,#9aa1b8);--line:light-dark(#dfe2ec,#2c3040);--navy:#1f3a93;--accent:#f2652a;--field:light-dark(#f6f7fb,#232735)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 "Pretendard","Noto Sans KR",system-ui,sans-serif;overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#app{display:grid;grid-template-rows:auto minmax(0,1fr);height:100vh}
+header{display:flex;align-items:center;gap:12px;padding:10px 16px;background:var(--navy);color:#fff;flex-wrap:wrap}
+header h1{font-size:17px;margin:0;font-weight:700;letter-spacing:-.2px}
+header .sp{flex:1}
+#brandSel{display:flex;background:#ffffff22;border-radius:10px;padding:3px;gap:2px}
+#brandSel button{background:transparent;color:#fff;border:0;border-radius:8px;padding:6px 12px;min-height:32px;font-weight:700;letter-spacing:.3px}
+#brandSel button.on{background:#fff;color:var(--navy)}
+#brandSel button.soon{opacity:.55}
+#goHome{cursor:pointer}
+#home{position:fixed;inset:0;z-index:50;background:var(--bg);display:none;align-items:center;justify-content:center;padding:24px}
+#home.on{display:flex}
+html.skiphome #home{display:none !important}
+#home .hw{text-align:center;max-width:980px;width:100%}
+#home h1{font-size:28px;margin:0 0 8px;letter-spacing:-.4px}
+#home p{margin:0 0 28px;opacity:.7}
+#home .hb{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+#home .hb button{background:var(--c);color:#fff;border:0;border-radius:18px;min-height:200px;padding:24px 16px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;cursor:pointer;transition:transform .12s,box-shadow .12s;box-shadow:0 6px 18px #0002}
+#home .hb button:hover{transform:translateY(-3px);box-shadow:0 10px 26px #0003}
+#home .hb button:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+#home .hb b{font-size:30px;letter-spacing:1px}
+#home .hb b{display:flex;align-items:flex-end;justify-content:center;height:46px;width:80%;line-height:1}
+#home .hb b.lg svg{height:100%;width:auto;max-width:100%;display:block;overflow:visible}
+#home .hb span{font-size:13px;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+#home .hb button.soon{cursor:default;opacity:.6}
+#home .hb button.soon:hover{transform:none;box-shadow:0 6px 18px #0002}
+#home .hl{margin-top:22px;font-size:13px}
+@media(max-width:720px){#home .hb{grid-template-columns:1fr}#home .hb button{min-height:110px}}
+#brandSel small{font-weight:500;font-size:10px;opacity:.8}
+
+header button{background:#fff;color:var(--navy);border:0;border-radius:8px;padding:8px 14px;font-weight:700;min-height:38px}
+header button.ghost{background:transparent;color:#fff;border:1px solid #ffffff66}
+header button:disabled{opacity:.45;cursor:default}
+#main{display:grid;grid-template-columns:330px minmax(0,1fr) 290px;min-height:0}
+aside{background:var(--panel);overflow:auto;padding:14px 14px 40px;border-right:1px solid var(--line)}
+aside.r{border-right:0;border-left:1px solid var(--line)}
+.step{border-bottom:1px solid var(--line);padding:4px 0 16px;margin-bottom:12px}
+.step h2{font-size:14px;margin:6px 0 10px;display:flex;align-items:center;gap:8px}
+.step h2 b{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--navy);color:#fff;font-size:12px}
+label{display:block;font-size:12px;color:var(--mute);margin:8px 0 3px}
+input[type=text],input[type=number],select,textarea{width:100%;background:var(--field);border:1px solid var(--line);border-radius:7px;padding:8px 9px;font-size:14px}
+textarea{resize:vertical;min-height:70px;line-height:1.45}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;background:var(--navy);color:#fff;border:0;border-radius:8px;padding:9px 13px;font-weight:700;min-height:40px}
+.btn.alt{background:var(--field);color:var(--ink);border:1px solid var(--line)}
+.btn.acc{background:var(--accent)}
+.btn:disabled{opacity:.45;cursor:default}
+.row{display:flex;gap:8px;align-items:end;flex-wrap:wrap}.row>*{flex:1}
+.drop{border:1.5px dashed var(--line);border-radius:10px;padding:16px;text-align:center;color:var(--mute);cursor:pointer}
+.drop.on{border-color:var(--accent);color:var(--ink)}
+.note{font-size:12px;color:var(--mute);margin:6px 0}
+.warn{font-size:12px;background:#f2652a22;color:light-dark(#9b3510,#ffb391);border-radius:7px;padding:7px 9px;margin:6px 0}
+.ok{font-size:12px;background:#16308a1a;border-radius:7px;padding:7px 9px;margin:6px 0}
+table.roles{width:100%;border-collapse:collapse;font-size:12px}
+table.roles td{padding:3px 2px;border-bottom:1px solid var(--line)}
+table.roles select{padding:4px 6px;font-size:12px}
+.filebtn{display:flex;align-items:center;justify-content:center;background:var(--field);border:1px solid var(--line);border-radius:8px;padding:9px;margin:8px 0 2px;color:var(--ink);font-size:13px;cursor:pointer;min-height:40px;text-align:center}
+.note.bad{color:#c2410c}
+.memo{white-space:pre-wrap;border-left:3px solid var(--line);padding-left:8px}
+.ih{font-size:15px;margin:4px 0 6px}
+.abar{display:flex;flex-wrap:wrap;gap:4px}.abar button{width:40px;height:40px;border-radius:8px;border:1px solid var(--line);background:var(--field);display:grid;place-items:center;padding:0}.abar svg{width:18px;height:18px;fill:none;stroke:var(--ink);stroke-width:1.6}
+.chk{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--ink);margin:6px 0}
+#stage{position:relative;overflow:hidden;background:light-dark(#e6e8ef,#0f1117)}
+#cv{width:100%;height:100%;display:block;touch-action:none}
+#tools{position:absolute;left:12px;right:12px;top:12px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;pointer-events:none}
+#tools>*{pointer-events:auto}
+.addw{position:relative}
+.addm{display:none;position:absolute;top:40px;left:0;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px;box-shadow:0 8px 24px #0002;z-index:5;flex-direction:column;gap:4px;min-width:120px}
+.addm.on{display:flex}
+.addm button{text-align:left;border:0 !important}
+#tools button,#zoomui button{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;min-height:36px;font-size:13px}
+#zoomui{position:absolute;right:12px;bottom:12px;display:flex;gap:6px;align-items:center}
+#zoomui span{background:var(--panel);border-radius:8px;padding:6px 8px;font-size:12px;border:1px solid var(--line)}
+#empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:var(--mute);pointer-events:none;padding:20px}
+#empty strong{display:block;font-size:22px;color:var(--ink);margin-bottom:6px}
+.sw{display:flex;gap:6px;flex-wrap:wrap}
+.sw button{width:30px;height:30px;border-radius:50%;border:2px solid var(--line)}
+.sw button.on{border-color:var(--accent);outline:2px solid var(--accent)}
+.icgrid{display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
+.icgrid button{background:var(--field);border:1px solid var(--line);border-radius:6px;padding:3px;aspect-ratio:1}
+.icgrid button.on{border-color:var(--accent)}
+.icgrid svg{width:100%;height:100%}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw}
+#toast.on{opacity:1}
+#sepView{width:auto !important;flex:none;border:1px solid #d9dce5;border-radius:8px;padding:6px 8px;font:inherit;font-size:13px;background:#fff;min-height:36px}
+#sepBar{position:fixed;left:50%;transform:translateX(-50%);bottom:76px;z-index:6;background:#141a33;color:#fff;border-radius:999px;padding:8px 8px 8px 16px;display:flex;gap:10px;align-items:center;font-size:13px;box-shadow:0 8px 24px #0003}
+#sepBar[hidden]{display:none}
+#sepBar button{border:0;border-radius:999px;padding:6px 12px;background:#fff;color:#141a33;font:inherit;font-weight:700;cursor:pointer}
+#pf{position:fixed;right:18px;top:120px;width:340px;max-height:70vh;overflow:auto;background:var(--panel);border-radius:12px;box-shadow:0 10px 30px #0003;padding:12px;display:none;z-index:7}
+#pf.on{display:block}
+.pfh{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.pfh button{border:0;background:none;font-size:20px;cursor:pointer}
+.pfi{display:flex;gap:8px;align-items:flex-start;width:100%;text-align:left;border:0;background:#f4f5f8;border-radius:8px;padding:8px 10px;margin:0 0 6px;font:inherit;font-size:13px;cursor:pointer;line-height:1.4}
+.pfi:disabled{cursor:default}
+.pfi span{font-weight:700;min-width:12px}
+.pfi.err span{color:#d93a2b}.pfi.warn span{color:#e08a00}.pfi.ok span{color:#1d9a55}.pfi.info span{color:#6b7280}
+#bPF.pfbad{background:#fde8e5;color:#b3261e}#bPF.pfwarn{background:#fff3d6;color:#8a5a00}#bPF.pfok{background:#e3f6ea;color:#1d7a45}
+.modal{position:fixed;inset:0;background:#0009;display:none;place-items:center;z-index:8}
+.modal.on{display:grid}
+.mbox{background:var(--panel);border-radius:14px;padding:14px;width:min(94vw,900px);max-height:86vh;overflow:auto}
+#pjList{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
+.pj{border:1px solid #e3e5ec;border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:6px}
+.pj.cur{border-color:#1f3a93;box-shadow:0 0 0 2px #1f3a9333}
+.pjt{background:#f4f5f8;border-radius:6px;height:120px;display:grid;place-items:center;overflow:hidden}
+.pjt img{max-width:100%;max-height:120px}
+.pjn{font:inherit;font-weight:700;border:1px solid transparent;border-radius:6px;padding:4px 6px}
+.pjn:hover,.pjn:focus{border-color:#cfd3de}
+.pj .btn{padding:6px 8px;font-size:13px}
+#cdList{max-height:58vh;overflow:auto}
+.cd{border-top:1px solid #eceef3;padding:8px 0;display:flex;flex-direction:column;gap:3px;font-size:13px}
+.cd del{color:#b3261e;background:#fdecea;border-radius:4px;padding:2px 6px;text-decoration:line-through}
+.cd ins{color:#1d6b3a;background:#e5f5ea;border-radius:4px;padding:2px 6px;text-decoration:none}
+.hpt{width:100%;border-collapse:collapse;font-size:13px;margin-bottom:8px}
+.hpt td{border-top:1px solid #eceef3;padding:7px 4px;vertical-align:top}
+.hpt td:first-child{font-weight:700;white-space:nowrap;width:36%}
+#v3d{position:fixed;inset:0;background:#0009;display:none;place-items:center;z-index:8}
+#v3d.on{display:grid}
+.v3box{background:var(--panel);border-radius:14px;padding:12px;width:min(94vw,980px)}
+.v3head{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+.v3head b{margin-right:4px}.v3head .note{margin-right:auto}
+.v3head .btn{width:auto;padding:6px 10px;font-size:13px}
+#v3c{width:100%;height:auto;border-radius:10px;cursor:grab;touch-action:none;display:block}
+#dlg{position:fixed;inset:0;background:#0008;display:none;place-items:center;z-index:9}
+#dlg.on{display:grid}
+#dlg>div{background:var(--panel);border-radius:12px;padding:18px;max-width:420px;width:92vw}
+#dlg p{margin:0 0 14px;white-space:pre-line}
+.inl{position:fixed;z-index:9;border:2px solid #f2652a;border-radius:6px;padding:4px 6px;font-family:inherit;background:#fff;box-shadow:0 6px 20px #0003;resize:both;line-height:1.3}
+#bInsp{display:none}
+@media(max-width:1100px){#bInsp{display:inline-block}#main{grid-template-columns:290px minmax(0,1fr)}aside.r{position:absolute;right:0;top:56px;bottom:0;width:280px;z-index:3;display:none}aside.r.on{display:block}}
+
+/* ===== 사이트 디자인 (첫 화면과 같은 결: 둥근 카드 · 부드러운 그림자 · 브랜드 색 강조) ===== */
+:root{--brand:#1f3a93;--r:14px;--sh:0 1px 2px #0f172a0d,0 4px 14px #0f172a0f;--sh2:0 10px 30px #0f172a24}
+#app{background:var(--bg)}
+header{background:var(--panel);color:var(--ink);padding:10px 18px;gap:14px;border-bottom:1px solid var(--line);box-shadow:0 1px 0 #0f172a08;flex-wrap:nowrap;min-height:64px}
+header .ttl{display:flex;flex-direction:column;line-height:1.25;min-width:0}
+header h1{font-size:15px;font-weight:800;color:var(--ink);cursor:pointer}
+#brandSub{font-size:11.5px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#brandNow{background:var(--brand);color:#fff;border:0;border-radius:12px;height:44px;min-width:120px;padding:0 14px 0 16px;display:flex;align-items:center;gap:10px;box-shadow:var(--sh);transition:transform .12s,box-shadow .12s}
+#brandNow:hover{transform:translateY(-1px);box-shadow:0 6px 16px #0f172a26}
+#brandNow svg{height:18px;width:auto;display:block;overflow:visible}
+#brandNow::after{content:"";width:7px;height:7px;border-right:2px solid #fffc;border-bottom:2px solid #fffc;transform:rotate(45deg) translateY(-2px);margin-left:2px}
+.hgrp{display:flex;gap:4px;background:var(--field);border:1px solid var(--line);border-radius:12px;padding:4px}
+header .hgrp button,header .hgrp button.ghost{background:transparent;color:var(--ink);border:0;border-radius:9px;padding:7px 12px;min-height:34px;font-weight:600;font-size:13px}
+header .hgrp button:hover:not(:disabled){background:var(--panel);box-shadow:var(--sh)}
+header .hgrp button.pri{background:var(--brand);color:#fff;font-weight:700;padding:7px 16px}
+header .hgrp button.pri:hover:not(:disabled){filter:brightness(1.08);background:var(--brand)}
+header button:disabled{opacity:.4}
+@media(max-width:1250px){#brandSub{display:none}header .hgrp button,header .hgrp button.ghost{padding:7px 9px}}
+#main{grid-template-columns:340px minmax(0,1fr) 300px;gap:0}
+aside{background:var(--bg);border:0 !important;padding:14px 12px 40px}
+aside.r{background:var(--panel);margin:12px 12px 12px 0;border-radius:18px;box-shadow:var(--sh);padding:16px 16px 40px}
+.step{background:var(--panel);border:0;border-radius:var(--r);box-shadow:var(--sh);padding:14px 16px 16px;margin-bottom:12px}
+.step h2{font-size:14.5px;margin:2px 0 12px;font-weight:800}
+.step h2 b{width:24px;height:24px;border-radius:8px;background:var(--brand);font-size:12px}
+input[type=text],input[type=number],select,textarea{border-radius:10px;border-color:var(--line);background:var(--field);transition:border-color .12s,box-shadow .12s}
+input[type=text]:focus,input[type=number]:focus,select:focus,textarea:focus{outline:0;border-color:var(--brand);box-shadow:0 0 0 3px color-mix(in srgb,var(--brand) 18%,transparent);background:var(--panel)}
+.btn{border-radius:10px;background:var(--brand);box-shadow:var(--sh)}
+.btn.alt{box-shadow:none}
+.drop{border-radius:var(--r);border-color:color-mix(in srgb,var(--brand) 30%,var(--line));background:color-mix(in srgb,var(--brand) 4%,var(--panel));transition:background .12s,border-color .12s}
+.drop:hover,.drop.on{border-color:var(--brand);background:color-mix(in srgb,var(--brand) 8%,var(--panel));color:var(--ink)}
+.filebtn{border-radius:10px;background:var(--panel);transition:border-color .12s,background .12s}
+.filebtn:hover{border-color:var(--brand);background:color-mix(in srgb,var(--brand) 5%,var(--panel))}
+.ok{background:color-mix(in srgb,var(--brand) 9%,transparent);border-radius:10px;padding:9px 11px}
+.warn{border-radius:10px}
+.chk input{accent-color:var(--brand);width:16px;height:16px}
+#stage{background-color:light-dark(#eceef3,#0f1117);background-image:radial-gradient(light-dark(#d5d9e3,#232838) 1px,transparent 1px);background-size:18px 18px;margin:12px 0;border-radius:18px;box-shadow:inset 0 0 0 1px var(--line)}
+#tools{left:14px;right:14px;top:14px;gap:8px}
+#tools>*{box-shadow:var(--sh)}
+#tools button,#zoomui button,#sepView{background:var(--panel);border:1px solid var(--line) !important;border-radius:10px !important;min-height:38px;font-weight:600}
+#tools button:hover,#zoomui button:hover{border-color:var(--brand) !important;color:var(--brand)}
+#zoomui{right:14px;bottom:14px;gap:4px;background:var(--panel);border-radius:12px;padding:4px;box-shadow:var(--sh)}
+#zoomui button{border:0 !important;box-shadow:none;min-height:34px}
+#zoomui span{border:0;background:var(--field);border-radius:8px}
+#empty strong{font-size:24px;font-weight:800}
+#toast{border-radius:999px;padding:10px 18px;box-shadow:var(--sh2)}
+#pf,.mbox{border-radius:18px;box-shadow:var(--sh2)}
+.pj{border-radius:14px;border-color:var(--line);transition:box-shadow .12s}.pj:hover{box-shadow:var(--sh)}
+.pj.cur{border-color:var(--brand);box-shadow:0 0 0 2px color-mix(in srgb,var(--brand) 25%,transparent)}
+.addm{border-radius:12px;box-shadow:var(--sh2)}
+.pfrow{display:flex;gap:6px;align-items:stretch}.pfrow .pfi{flex:1}.pffix{flex:0 0 auto;background:var(--brand);color:#fff;border:0;border-radius:10px;padding:6px 12px;font-weight:700;font-size:12.5px;white-space:nowrap}
+</style>
+<div id="home" class="on" role="dialog" aria-label="브랜드 고르기">
+  <div class="hw">
+    <div class="hb">
+      <button data-b="akeiby" style="--c:#1f3a93"><b>AKEIBY</b><span>아케이바이 · PANTONE 2736 C</span></button>
+      <button data-b="simpleef" style="--c:#00843D"><b>SIMPLEEF</b><span>심플리프 · PANTONE 348 C · 1655 C</span></button>
+      <button data-b="saloom" class="soon" style="--c:#8a8f9c" aria-disabled="true"><b>SALOOM</b><span>살룸 · 준비 중</span></button>
+    </div>
+  </div>
+</div>
+<div id="app">
+<header>
+  <button id="brandNow" title="처음 화면에서 브랜드 바꾸기" aria-label="브랜드 바꾸기">AKEIBY</button>
+  <div class="ttl"><h1 id="goHome" title="처음 화면으로">단상자 인쇄파일 자동 작업기</h1><span id="brandSub">AKEIBY_아케이라인_단상자_시안1 기준 · PANTONE 2736 C</span></div>
+  <span class="sp"></span>
+  <div class="hgrp"><button class="ghost" id="bProj">작업 목록</button><button class="ghost" id="bOpen">열기</button><button class="ghost" id="bSave" disabled>저장</button></div>
+  <div class="hgrp out"><button id="bPng" disabled>미리보기 PNG</button><button id="bAi" disabled title="일러스트레이터에서 바로 여는 .ai (PDF 호환)">일러스트 .ai</button><button id="bPdf" class="pri" disabled>인쇄용 PDF</button></div>
+</header>
+<div id="main">
+<aside>
+  <section class="step">
+    <h2><b>1</b>칼선 PDF</h2>
+    <div class="drop" id="drop">칼선 PDF를 끌어다 놓거나 눌러서 선택<br><span class="note">칼선을 M100%로 바꿔 올리면 가장 정확해요 (실선 = 칼선, 점선 = 접는선)</span></div>
+    <input type="file" id="fDie" accept="application/pdf" hidden>
+    <div id="dieInfo"></div>
+  </section>
+  <section class="step">
+    <h2><b>2</b>문안</h2>
+    <div id="linkBox">
+      <label for="slUrl">구글 슬라이드 링크</label>
+      <input type="text" id="slUrl" placeholder="https://docs.google.com/presentation/d/…">
+      <div class="row">
+        <div style="flex:0 0 96px"><label for="lkNo">슬라이드 번호</label><input type="number" id="lkNo" min="1"></div>
+        <button class="btn" id="bLink">불러오기</button>
+      </div>
+      <div id="lkMsg" class="note">번호를 비우면 링크에 열려 있던 슬라이드를 불러와요.</div>
+      <details id="gsBox"><summary class="note" style="cursor:pointer">연결 설정 (기본으로 연결돼 있어요 · 건드리지 않아도 돼요)</summary>
+        <label for="gsUrl">웹 앱 URL</label><input type="text" id="gsUrl" placeholder="https://script.google.com/macros/s/…/exec">
+        <label for="gsKey">연결 키</label><input type="text" id="gsKey">
+        <div id="gsState" class="note"></div>
+      </details>
+      <p class="note" style="margin-top:12px">또는 파일로</p>
+    </div>
+    <div class="drop" id="dropPp">슬라이드 파일(.pptx) 올리기<br><span class="note">구글 슬라이드 › 파일 › 다운로드 › Microsoft PowerPoint(.pptx)</span></div>
+    <input type="file" id="fPp" accept=".pptx,.txt" hidden>
+    <div class="row">
+      <div style="flex:0 0 84px"><label for="slNo">번호</label><input type="number" id="slNo" min="1"></div>
+      <div><label for="slSel">슬라이드</label><select id="slSel" disabled><option>파일을 먼저 올려주세요</option></select></div>
+    </div>
+    <button class="btn" id="bSlide" disabled style="width:100%;margin-top:8px">이 슬라이드 넣기</button>
+    <div id="ppMsg" class="note"></div>
+    <details id="pasteBox"><summary class="note" style="cursor:pointer">파일 없이: 슬라이드 텍스트 붙여넣기</summary>
+      <textarea id="paste" placeholder="슬라이드의 &lt;앞면 / 옆면&gt;, &lt;뒷면&gt; 텍스트를 그대로 붙여넣으세요" style="min-height:120px"></textarea>
+      <button class="btn alt" id="bPaste" style="margin-top:6px;width:100%">붙여넣은 텍스트로 정리</button>
+    </details>
+    <label for="cKo">국문 제품명</label><input type="text" id="cKo">
+    <label for="cEn">영문 제품명</label><input type="text" id="cEn">
+    <label for="cQty">개입수 <span class="note">앞면·뒷면 국문 제품명 아래</span></label><input type="text" id="cQty">
+    <label for="cBack">뒷면 문안 <span class="note">## 제목 · 1. 항목 · [키] 값</span></label>
+    <textarea id="cBack" style="min-height:200px"></textarea>
+    <div id="notes"></div>
+  </section>
+  <section class="step">
+    <h2><b>3</b>바코드 · 분리배출 · 팬톤</h2>
+    <label for="cBar">바코드 번호 (EAN-13)</label><input type="text" id="cBar" inputmode="numeric" placeholder="880…">
+    <div id="barMsg" class="note"></div>
+    <label class="filebtn">바코드 파일 올리기 (EPS·AI·PDF·PNG·JPG)<input type="file" id="fBarImg" accept=".eps,.ai,.pdf,.png,.jpg,.jpeg" hidden></label>
+    <label class="chk"><input type="checkbox" id="cRec" checked> 분리배출 표시 넣기</label>
+    <label class="chk"><input type="checkbox" id="cFood"> 식품용 마크 넣기</label>
+    <div class="row"><div><label for="cMat">분리배출 표시 (공식 도안)</label><select id="cMat"></select></div><div><label for="cSub">세부 표기</label><input type="text" id="cSub" placeholder="예: PP,PE (쉼표=줄바꿈)"></div><div style="flex:0 0 64px"><label for="cSubPt">크기 pt</label><input type="number" id="cSubPt" step="0.5" min="0" placeholder="자동"></div></div>
+    <label class="filebtn" title="마크를 하나 골라 두고 올리면 그 마크를 바꿔요">다른 마크 파일 올리기 (EPS·AI·PDF·PNG)<input type="file" id="fMark" accept=".eps,.ai,.pdf,.png,.jpg,.jpeg" hidden></label>
+    <div class="ok" id="spotNote" style="margin-top:10px"><b>팬톤 표기</b> · 블루 = PANTONE 2736 C (C100 M85 Y0 K10)<br>칼선 밖에 팬톤 칩과 ‘2736C’ 표기가 항상 들어가요.</div>
+    <label class="chk"><input type="checkbox" id="cOp" checked> 검정(K100) 글자·바코드 오버프린트 <span class="note">(판이 어긋나도 흰 틈이 안 생겨요)</span></label>
+    <label class="chk"><input type="checkbox" id="cGlue"> 풀칠 자리 비우기 <span class="note">(접착 면 무인쇄)</span></label>
+    <label class="chk"><input type="checkbox" id="cLive" checked> 일러스트 .ai 글자를 수정 가능하게 <span class="note">(Pretendard Regular·Medium·SemiBold·Bold·Black이 설치된 컴퓨터에서 열기. 끄면 예전처럼 윤곽선)</span></label>
+    <label class="chk"><input type="checkbox" id="cMarks" checked> PDF·ai에 재단 표시와 작업 정보 넣기 <span class="note">(‘인쇄 정보’ 레이어로 따로)</span></label>
+  </section>
+  <section class="step" style="border:0">
+    <h2><b>4</b>배치</h2>
+    <div class="row"><button class="btn acc" id="bAuto" disabled>자동 배치</button><button class="btn alt" id="bSync" disabled>문안만 다시 반영</button></div>
+    <p class="note">자동 배치는 디자인을 처음부터 다시 앉혀요. 위치를 손본 뒤 문안만 바뀌었으면 ‘문안만 다시 반영’을 쓰세요. 바코드·재질을 바꾼 뒤에도 이 버튼을 누르면 돼요.</p>
+  </section>
+</aside>
+<div id="stage">
+  <svg id="cv" xmlns="http://www.w3.org/2000/svg"></svg>
+  <div id="empty"><div><strong>칼선 PDF부터 올려주세요</strong>칼선을 읽으면 면 구성을 찾아 <span id="emptyBrand">아케이바이</span> 디자인을 바로 앉혀요.</div></div>
+  <div id="tools" hidden>
+    <span class="addw"><button id="bAdd" aria-haspopup="true">＋ 추가</button><span class="addm" id="addMenu"><button data-add="text">텍스트</button><button data-add="logo">로고</button><button data-add="icon">아이콘</button><button data-add="rect">사각형</button><button data-add="box">표시 영역</button></span></span>
+    <select id="sepView" title="분판 미리보기" aria-label="분판 미리보기" autocomplete="off"><option value="">컬러</option><option value="c">C 판</option><option value="m">M 판</option><option value="y">Y 판</option><option value="k">K 판</option><option value="s">별색 판</option></select><button id="bPF">검수</button><button id="b3d">3D 보기</button><button id="bCut" title="칼선 숨기기/보이기">칼선 숨기기</button><button id="bShowAll" title="숨긴 요소 모두 보이기">숨긴 요소</button><button id="bUndo" title="실행 취소 (⌘Z)">↶</button><button id="bRedo" title="다시 실행 (⇧⌘Z)">↷</button><button id="bHelp" title="단축키 (?)" onclick="document.getElementById('hp').classList.toggle('on')">?</button><button id="bInsp" class="insp">속성</button>
+  </div>
+  <div id="zoomui" hidden><button id="zOut">−</button><span id="zPct">100%</span><button id="zIn">＋</button><button id="zFit">맞춤</button></div>
+</div>
+<aside class="r" id="insp"><p class="note">캔버스에서 요소를 누르면 여기서 고칠 수 있어요. 끌어서 옮기고, 오른쪽 아래 점을 끌어 크기를 바꿔요. 방향키로 0.5mm(⇧ 5mm)씩, Delete로 삭제, ⌘D로 복제.</p></aside>
+</div>
+</div>
+<div id="toast"></div>
+<div id="pj" class="modal"><div class="mbox"><div class="v3head"><b>작업 목록</b><span class="note">이 브라우저에 자동 저장돼요 · 이름을 눌러 바꿀 수 있어요</span><button class="btn" id="pjNew">새 작업</button><button class="btn alt" id="pjClose">닫기</button></div><div id="pjList"></div></div></div>
+<div id="cdiff" class="modal"><div class="mbox" style="max-width:640px"><div class="v3head"><b>슬라이드 문안이 바뀌었어요</b><span class="note">반영하면 캔버스 글자가 바뀌어요</span></div><div id="cdList"></div><div class="row" style="margin-top:12px"><button class="btn alt" id="cdNo">지금 문안 유지</button><button class="btn" id="cdYes">바뀐 문안 반영</button></div></div></div>
+<div id="hp" class="modal"><div class="mbox" style="max-width:560px"><div class="v3head"><b>단축키와 사용법</b><button class="btn alt" id="hpClose">닫기</button></div>
+<table class="hpt"><tr><td>끌기 / 방향키</td><td>옮기기 (⇧ 5mm씩) · ⌥ 누르고 끌면 자석 끔</td></tr><tr><td>빈 곳 끌기 · ⇧클릭</td><td>여러 개 고르기</td></tr><tr><td>오른쪽 아래 점</td><td>크기 바꾸기 (여러 개면 같이)</td></tr><tr><td>글자 더블클릭</td><td>그 자리에서 고치기 (⌘Enter 적용, Esc 취소)</td></tr><tr><td>⌘Z / ⇧⌘Z</td><td>되돌리기 / 다시 실행</td></tr><tr><td>⌘C · ⌘V · ⌘D</td><td>복사 · 붙여넣기 · 복제</td></tr><tr><td>⌘G / ⇧⌘G</td><td>그룹 묶기 / 풀기 (⌥클릭으로 그룹 안 하나만)</td></tr><tr><td>⌘B</td><td>굵게</td></tr><tr><td>⌘A · Delete</td><td>모두 선택 · 지우기</td></tr><tr><td>스페이스 + 끌기 · 휠</td><td>화면 이동 · 확대</td></tr><tr><td>툴바 ‘컬러’ 목록</td><td>C·M·Y·K·별색 판별로 잉크 보기</td></tr><tr><td>?</td><td>이 도움말</td></tr></table>
+<p class="note">안전 영역(하늘색 점선)은 상자 크기에 비례해요. 저장하기 전에 ‘검수’로 빠진 것이 없는지 확인하세요.</p></div></div>
+<div id="sepBar" hidden><span id="sepMsg"></span><button id="sepBack">컬러로 돌아가기</button></div>
+<div id="pf"><div class="pfh"><b>인쇄 전 검수</b><button id="pfClose" aria-label="닫기">×</button></div><div id="pfList"></div><p class="note">항목을 누르면 해당 요소가 선택돼요.</p></div>
+<div id="v3d"><div class="v3box"><div class="v3head"><b>3D 미리보기</b><span class="note">끌어서 돌려 보세요</span><button class="btn alt" data-v3="-32,18">기본</button><button class="btn alt" data-v3="0,0">정면</button><button class="btn alt" data-v3="180,0">뒷면</button><button class="btn alt" data-v3="-32,60">위에서</button><button class="btn alt" id="v3Mock">목업 (2개)</button><button class="btn alt" id="v3Bg">배경</button><button class="btn" id="v3Save">PNG 저장</button><button class="btn alt" id="v3Close">닫기</button></div><canvas id="v3c" width="1200" height="900"></canvas></div></div>
+<div id="dlg"><div><p id="dlgMsg"></p><div class="row"><button class="btn alt" id="dlgNo">취소</button><button class="btn" id="dlgYes">진행</button></div></div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/opentype.js/1.3.4/opentype.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@pdf-lib/fontkit@1.1.1/dist/fontkit.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>window.GS_DEFAULT={url:'https://script.google.com/macros/s/AKfycbwJr_vbZd_kyqeQqiAzgaix_KDPddivFvPlG6Pm4iaGV7JXM5ccdjIeZHzHHTl0s-ne/exec',key:'RnEEL3OTN7ymPFXnYU_dQN4E'};</script>
+<script>const PDFJS_WORKER='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';</script>
+/*INLINE*/
+</body>
+</html>

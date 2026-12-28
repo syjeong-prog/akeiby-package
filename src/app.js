@@ -1,0 +1,1319 @@
+{
+const $ = i => document.getElementById(i);
+const NS = 'http://www.w3.org/2000/svg';
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const S = { spot: true, file: null, g: null, a: null, els: [], sel: null, copy: { nameKo: '', nameEn: '', qty: '', back: '', recycle: true, material: '종이', materialSub: '', barcode: '', notes: [] }, slides: [], showCut: true, undo: [], redo: [], vb: null };
+let BRAND = window.BRAND_DATA, ready = false;
+// 브랜드: 아케이바이(brand.json) · 심플리프(simpleef.json) · 살룸(준비 중). 분리배출·식품용 도안은 함께 씀
+const BRANDS = {};
+function setupBrands(akeiby, simpleef) {
+  BRANDS.akeiby = akeiby;
+  if (simpleef) BRANDS.simpleef = Object.assign({ recMarks: akeiby.recMarks, food: akeiby.food, icons: {} }, simpleef);
+}
+const BRAND_INFO = {
+  akeiby: 'AKEIBY_아케이라인_단상자_시안1 기준 · PANTONE 2736 C',
+  simpleef: '261218_심플리프_슬라이딩_계란보관함 기준 · PANTONE 348 C · 1655 C',
+};
+function useBrand(id) {
+  if (!BRANDS[id]) id = 'akeiby';
+  S.brand = id; BRAND = BRANDS[id];
+  if ($('brandNow')) { const hb = document.querySelector(`#home button[data-b="${id}"] b`); $('brandNow').innerHTML = hb && hb.querySelector('svg') ? hb.innerHTML : esc(BRANDS[id].nameEn || id); }
+  const theme = BRAND.colors[BRAND.primary] || {}; document.documentElement.style.setProperty('--navy', theme.hex || '#1F3A93'); document.documentElement.style.setProperty('--brand', theme.hex || '#1F3A93');
+  if ($('brandSub')) $('brandSub').textContent = BRAND_INFO[id] || '';
+  if ($('emptyBrand')) $('emptyBrand').textContent = BRANDS[id].nameKo || '';
+  if ($('spotNote')) $('spotNote').innerHTML = id === 'akeiby' ? '<b>팬톤 표기</b> · 블루 = PANTONE 2736 C (C100 M85 Y0 K10)<br>칼선 밖에 팬톤 칩과 ‘2736C’ 표기가 항상 들어가요.'
+    : '<b>팬톤 표기</b> · ' + spotKeys().map(k => (k === 'green' ? '초록' : k === 'orange' ? '주황' : k) + ' = ' + BRAND.colors[k].spot).join(', ') + ' · 검정 = K100<br>칼선 밖에 팬톤 칩과 별색 표기가 항상 들어가요.';
+  buildSepOpts();
+}
+const IN_CLAUDE = !!(window.claude && window.claude.use);
+const cuse = n => IN_CLAUDE ? window.claude.use(n) : Promise.resolve(null);
+const SLIDES = 'Google Slides';
+const toast = (m, ms) => { const t = $('toast'); t.textContent = m; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), ms || 2600); };
+const ask = m => new Promise(r => { $('dlgMsg').textContent = m; $('dlg').classList.add('on'); $('dlgYes').onclick = () => { $('dlg').classList.remove('on'); r(true); }; $('dlgNo').onclick = () => { $('dlg').classList.remove('on'); r(false); }; });
+const b64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+
+/* ---------- 처음 화면: 브랜드 고르기 ---------- */
+// 버튼에 브랜드 로고(흰색). 로고가 없는 브랜드는 이름 글자 그대로
+function homeLogos() {
+  const svg = (w, h, paths) => `<svg viewBox="0 0 ${w} ${h}" overflow="visible" role="img" aria-hidden="true">${paths}</svg>`;
+  for (const b of document.querySelectorAll('#home button[data-b]')) {
+    const B = BRANDS[b.dataset.b] || null, t = b.querySelector('b'); if (!t) continue;
+    let s = '';
+    if (B && B.logo && B.logo.d) s = svg(B.logo.w, B.logo.h, `<path d="${B.logo.d}" fill="#fff" fill-rule="evenodd"/>`);
+    else if (B && B.art && B.art.logo) { const L = B.art.logo; s = svg(L.w, L.base || L.h, L.p.map(p => `<path d="${p.d}" fill="#fff"${p.eo ? ' fill-rule="evenodd"' : ''}/>`).join('')); }
+    // 로고 없는 브랜드: 이름을 같은 방식(글자 아래선 = 칸 아래선)으로 그림
+    if (!s) { const nm = t.textContent.trim(); s = svg(nm.length * 22, 32, `<text x="${nm.length * 11}" y="32" text-anchor="middle" font-size="30.5" font-weight="800" fill="#fff" font-family="Pretendard, system-ui, sans-serif" letter-spacing="1">${esc(nm)}</text>`); }
+    t.innerHTML = s; t.classList.add('lg'); t.setAttribute('aria-label', B ? B.nameEn : t.textContent);
+  }
+}
+const showHome = () => { $('home').classList.add('on'); const b = document.querySelector(`#home button[data-b="${S.brand}"]`); if (b) b.focus(); };
+$('goHome').onclick = showHome; $('brandNow').onclick = showHome;
+document.querySelectorAll('#home button[data-b]').forEach(b => b.onclick = async () => {
+  const id = b.dataset.b;
+  if (!BRANDS[id]) return toast(id === 'saloom' ? '살룸은 디자인이 정해지면 추가할게요' : '준비 중인 브랜드예요', 3500);
+  for (let i = 0; i < 100 && !ready; i++) await new Promise(r => setTimeout(r, 50));
+  // 1) 지금 열린 작업이 같은 브랜드면 그대로
+  if (S.brand === id && (S.g || !S.pid)) { useBrand(id); $('home').classList.remove('on'); return; }
+  // 2) 그 브랜드로 가장 최근에 한 작업이 있으면 이어서
+  let list = []; try { list = await pdo('readonly', s => s.getAll()); } catch (e) { }
+  const last = list.filter(p => (p.data && p.data.brand || 'akeiby') === id).sort((x, y) => y.updated - x.updated)[0];
+  if (last) {
+    clearTimeout(pSaveT); S.pid = last.id; S.pname = last.custom ? last.name : ''; try { localStorage.setItem('akeiby-pid', last.id); } catch (e) { }
+    S.undo = []; S.redo = []; await loadProject(last.data); save(); $('home').classList.remove('on');
+    return toast(`‘${last.name}’ 작업을 이어서 열었어요`);
+  }
+  if (!S.g) { useBrand(id); render(); $('home').classList.remove('on'); return; }
+  // 3) 처음이면 그 브랜드로 새 작업
+  clearTimeout(pSaveT); try { localStorage.removeItem('akeiby-pid'); localStorage.removeItem('akeiby-pkg-v2'); sessionStorage.setItem('ak-start', id); } catch (e) { }
+  location.reload();
+});
+/* ---------- boot ---------- */
+(async () => {
+  try {
+    // 스크립트 전체가 먼저 준비된 뒤에 시작 (저장된 작업 되살리기가 아래 정의들을 쓰므로)
+    await new Promise(r => setTimeout(r, 0));
+    // pdf.js worker straight from the CDN (works inside claude.ai and as a local file; pdf.js falls back to an in-page worker by itself)
+    pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
+    if (!BRAND) BRAND = await (await fetch('brand.json')).json();
+    let SF = window.SIMPLEEF_DATA; if (!SF) try { SF = await (await fetch('simpleef.json')).json(); } catch (e) { }
+    setupBrands(BRAND, SF); homeLogos(); useBrand('akeiby');
+    const F = {};
+    if (window.FONT_DATA) for (const [k, v] of Object.entries(window.FONT_DATA)) F[k] = opentype.parse(unb64(v).buffer);
+    else await Promise.all([['pt-r', 'pt-reg.otf'], ['pt-m', 'pt-med.otf'], ['pt-b', 'pt-bol.otf'], ['pt-k', 'pt-bla.otf'], ['pt-s', 'pt-sem.otf']].map(async ([k, f]) => { F[k] = opentype.parse(await (await fetch(f)).arrayBuffer()); }));
+    gsInit();
+    Engine.setFonts(F); ready = true;
+    let st = null; try { st = sessionStorage.getItem('ak-start'); sessionStorage.removeItem('ak-start'); } catch (e) { }
+    if (st && BRANDS[st]) { useBrand(st); $('home').classList.remove('on'); copyToForm(); } else restore();
+    document.documentElement.classList.remove('skiphome');
+  } catch (e) { toast('준비 중 오류: ' + e.message, 8000); }
+})();
+
+/* ---------- step 1: dieline ---------- */
+const drop = $('drop');
+drop.onclick = () => $('fDie').click();
+$('fDie').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) loadDie(f); };
+for (const [el, fn] of [[drop, f => loadDie(f)], [$('dropPp'), f => loadDeck(f)]]) {
+  el.ondragover = e => { e.preventDefault(); el.classList.add('on'); };
+  el.ondragleave = () => el.classList.remove('on');
+  el.ondrop = e => { e.preventDefault(); el.classList.remove('on'); const f = e.dataTransfer.files[0]; if (f) fn(f); };
+}
+async function loadDie(f) { await setDie(f.name, new Uint8Array(await f.arrayBuffer()), true); }
+async function setDie(name, bytes, auto) {
+  if (!ready) { toast('준비 중이에요. 잠시 뒤 다시 시도해 주세요.'); return; }
+  try {
+    S.file = { name, bytes };
+    S.g = await Dieline.readDieline(pdfjsLib, bytes.slice());
+    S.a = Dieline.analyze(S.g, Dieline.dimsFromName(name));
+    if (!S.a.cols.length) throw new Error('면을 찾지 못했어요');
+    dieInfo();
+    $('empty').style.display = 'none'; $('tools').hidden = false; $('zoomui').hidden = false;
+    ['bAuto', 'bSync', 'bPdf', 'bAi', 'bPng', 'bSave'].forEach(i => $(i).disabled = false);
+    fit();
+    if (auto) { autoLayout(); toast('칼선에 맞춰 자동 배치했어요 (되돌리기: ↶)', 3500); }
+    else render();
+  } catch (e) { $('dieInfo').innerHTML = '<div class="warn">칼선을 읽지 못했어요: ' + esc(e.message) + '</div>'; }
+}
+const ROLES = { front: '앞면', back: '뒷면', left: '왼쪽 옆면', right: '오른쪽 옆면', glue: '안 씀' };
+function dieInfo() {
+  const a = S.a;
+  let h = `<div class="ok"><b>${esc(S.file.name)}</b><br>${a.magMode ? 'M100 칼선 인식 · ' : ''}실측 W ${a.W.toFixed(1)} × D ${a.D.toFixed(1)} × H ${a.H.toFixed(1)} mm · 뚜껑 ${a.lid ? ROLES[a.lid.on] + '에 붙음' : '없음'} · 바닥 ${a.bottom ? ROLES[a.bottom.on] + '에 붙음' : '없음'}</div>`;
+  for (const w of a.warn || []) h += `<div class="warn">${esc(w)} — 칼선 실측값으로 작업해요. 칼선이 맞는지 확인해 주세요.</div>`;
+  h += '<table class="roles">' + a.cols.map((c, i) => `<tr><td>${c.w.toFixed(1)}mm 면</td><td><select data-col="${i}">${Object.entries(ROLES).map(([k, v]) => `<option value="${k}"${c.role === k ? ' selected' : ''}>${v}</option>`).join('')}</select></td></tr>`).join('') + '</table><p class="note">면 역할이 틀리면 고른 뒤 ‘자동 배치’를 다시 누르세요.</p>';
+  $('dieInfo').innerHTML = h;
+  $('dieInfo').querySelectorAll('select').forEach(s => s.onchange = () => { S.a.cols[+s.dataset.col].role = s.value; });
+}
+
+/* ---------- step 2: copy (pptx / paste) ---------- */
+const CF = { cKo: 'nameKo', cEn: 'nameEn', cQty: 'qty', cBack: 'back', cBar: 'barcode', cMat: 'material', cSub: 'materialSub' };
+function copyToForm() {
+  if (!$('cMat').options.length) $('cMat').innerHTML = matOpts('종이');
+  if (S.copy.material && !MATS.includes(S.copy.material)) S.copy.material = '종이';
+  normMat(S.copy, 'material', 'materialSub'); for (const e of S.els) if (e.type === 'recycle') normMat(e);
+  for (const [i, k] of Object.entries(CF)) $(i).value = S.copy[k] || (k === 'material' ? '종이' : '');
+  $('cRec').checked = S.copy.recycle !== false; $('cSubPt').value = S.copy.materialSubPt > 0 ? S.copy.materialSubPt : ''; $('cFood').checked = !!S.copy.food;  $('cMarks').checked = S.marks !== false; $('cLive').checked = S.live !== false; $('cOp').checked = S.op !== false; $('cGlue').checked = !!S.glueBlank;
+  $('notes').innerHTML = (S.copy.notes || []).length ? '<label>슬라이드 메모</label>' + S.copy.notes.map(n => `<div class="note memo">${esc(n)}</div>`).join('') : '';
+  barState();
+}
+function formToCopy() { for (const [i, k] of Object.entries(CF)) S.copy[k] = $(i).value; S.copy.recycle = $('cRec').checked; S.copy.food = $('cFood').checked; S.spot = true; S.marks = $('cMarks').checked; S.live = $('cLive').checked; S.op = $('cOp').checked; S.glueBlank = $('cGlue').checked; }
+Object.keys(CF).concat(['cRec', 'cMarks', 'cOp', 'cGlue', 'cLive']).forEach(i => $(i).addEventListener('input', () => { formToCopy(); barState(); save(); if (['cOp', 'cGlue'].includes(i) && S.g) render(); }));
+// 식품용 마크: 체크하면 바로 뒷면에 나타나고, 끄면 바로 빠짐
+$('cFood').addEventListener('change', () => { formToCopy(); if (!S.a) return save(); snap(); applyFood(); render(); inspector(); save(); toast(S.copy.food ? '식품용 마크를 넣었어요' : '식품용 마크를 뺐어요'); });
+function applyFood() {
+  const cur = S.els.find(e => e.role === 'food');
+  if (!S.copy.food) { if (cur) S.els = S.els.filter(e => e !== cur); return; }
+  if (cur) return;
+  // 지금 자동 배치라면 놓일 자리를 그대로 가져옴
+  const t = Engine.buildTemplate(S.a, S.copy, BRAND).find(e => e.role === 'food');
+  if (!t) return;
+  const rec = S.els.find(e => e.role === 'recycle');
+  if (rec) { const rb = Engine.elBox(rec, BRAND); t.h = rb.h; t.w = t.h * BRAND.food.w / BRAND.food.h; t.x = rb.x - rb.w * 0.18 - t.w; t.y = rb.y; }
+  S.els.push(t);
+}
+// 세부 표기도 바로 반영
+$('cSub').addEventListener('input', () => { formToCopy(); for (const e of S.els) if (e.type === 'recycle') e.sub = S.copy.materialSub; render(); save(); });
+$('cSubPt').addEventListener('input', () => { const v = parseFloat($('cSubPt').value) || 0; S.copy.materialSubPt = v; for (const e of S.els) if (e.type === 'recycle') { if (v > 0) e.subPt = v; else delete e.subPt; } render(); inspector(); save(); });
+// 분리배출 종류를 고르면 캔버스의 표시도 바로 바뀜
+$('cMat').addEventListener('change', () => { formToCopy(); snap(); for (const e of S.els) if (e.type === 'recycle') e.material = S.copy.material; const f = S.els.find(e => e.role === 'food'); if (f) { S.els = S.els.filter(e => e !== f); applyFood(); } render(); inspector(); save(); });
+function barState() {
+  const v = ($('cBar').value || '').replace(/\D/g, ''), g = v ? Engine.ean13(v) : null;
+  $('barMsg').textContent = !v ? 'EAN-13 바코드 13자리(또는 앞 12자리)를 넣으면 벡터 바코드로 그려요.' : g ? `확인됨: ${g.digits}` + (v.length === 12 ? ' (마지막 체크 숫자 자동 계산)' : '') : '바코드 번호가 맞지 않아요. 13자리와 체크 숫자를 확인해 주세요.';
+  $('barMsg').className = 'note' + (v && !g ? ' bad' : '');
+}
+// 문안을 다시 불러올 때 바뀐 부분 보여주기 (디자인이 이미 있을 때만)
+function lineDiff(A, B) {
+  const a = A.split('\n').map(s => s.trim()).filter(Boolean), b = B.split('\n').map(s => s.trim()).filter(Boolean);
+  const n = a.length, m = b.length, L = Array.from({ length: n + 1 }, () => new Int16Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = a[i] === b[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const out = []; let i = 0, j = 0;
+  while (i < n && j < m) { if (a[i] === b[j]) { i++; j++; } else if (L[i + 1][j] >= L[i][j + 1]) out.push(['-', a[i++]]); else out.push(['+', b[j++]]); }
+  while (i < n) out.push(['-', a[i++]]); while (j < m) out.push(['+', b[j++]]);
+  return out;
+}
+function reviewCopy(p) {
+  if (!S.els.length || !['nameKo', 'nameEn', 'qty', 'back'].some(k => (S.copy[k] || '').trim())) return Promise.resolve(true);
+  const nw = { nameKo: Engine.stripBrand(p.nameKo), nameEn: Engine.stripBrand(p.nameEn), qty: p.qty || '', back: p.back || '' };
+  const lab = { nameKo: '한글 제품명', nameEn: '영문 제품명', qty: '개입수' }, rows = [];
+  for (const k of ['nameKo', 'nameEn', 'qty']) if ((S.copy[k] || '').trim() !== (nw[k] || '').trim()) rows.push(`<div class="cd"><b>${lab[k]}</b><del>${esc(S.copy[k] || '(없음)')}</del><ins>${esc(nw[k] || '(없음)')}</ins></div>`);
+  if (p.barcode && S.copy.barcode && p.barcode !== S.copy.barcode) rows.push(`<div class="cd"><b>바코드 번호</b><del>${esc(S.copy.barcode)}</del><ins>${esc(p.barcode)}</ins></div>`);
+  const d = lineDiff(S.copy.back || '', nw.back);
+  if (d.length) rows.push(`<div class="cd"><b>뒷면 문안 · 바뀐 줄 ${d.length}개</b>${d.slice(0, 40).map(([s, t]) => s === '+' ? `<ins>＋ ${esc(t)}</ins>` : `<del>− ${esc(t)}</del>`).join('')}${d.length > 40 ? `<span class="note">…외 ${d.length - 40}줄</span>` : ''}</div>`);
+  if (!rows.length) { toast('슬라이드 문안이 지금과 같아요'); return Promise.resolve(true); }
+  return new Promise(r => {
+    $('cdList').innerHTML = rows.join(''); $('cdiff').classList.add('on');
+    $('cdYes').onclick = () => { $('cdiff').classList.remove('on'); r(true); };
+    $('cdNo').onclick = () => { $('cdiff').classList.remove('on'); r(false); };
+  });
+}
+function applyParsed(p) {
+  if (p.barcode && p.barcode !== S.copy.barcode) { S.copy.barcode = p.barcode; $('cBar').value = p.barcode; barState(); toast(`문안에서 바코드 번호 ${p.barcode}를 찾아 넣었어요`, 3500); }
+  Object.assign(S.copy, { nameKo: Engine.stripBrand(p.nameKo), nameEn: Engine.stripBrand(p.nameEn), qty: p.qty || '', back: p.back || '', recycle: p.recycle !== false, notes: p.notes || [] });
+  if (p.food) S.copy.food = true;
+  if (p.material) { const k = Engine.recKey(p.material, p.materialSub, BRAND); if (k) { S.copy.material = k; S.copy.materialSub = ''; } }
+  copyToForm(); save();
+}
+// 불러온 문안이 다른 브랜드 것이면 바꿀지 물어봄
+async function brandCheck(p) {
+  if (!p.brand || p.brand === S.brand || !BRANDS[p.brand]) return;
+  const nm = BRANDS[p.brand].nameEn;
+  if (await ask(`이 문안은 ${nm} 제품이에요. ${nm} 디자인으로 바꿀까요?`)) { useBrand(p.brand); if (S.a) autoLayout(); toast(`${nm} 디자인으로 바꿨어요`); }
+}
+async function loadDeck(f) {
+  try {
+    if (/\.txt$/i.test(f.name)) { $('paste').value = await f.text(); $('pasteBox').open = true; return; }
+    const zip = await JSZip.loadAsync(await f.arrayBuffer());
+    const names = Object.keys(zip.files).filter(n => /^ppt\/slides\/slide\d+\.xml$/.test(n)).sort((a, b) => +a.match(/\d+/)[0] - +b.match(/\d+/)[0]);
+    const order = await slideOrder(zip);
+    const list = order.length ? order.filter(n => names.includes(n)) : names;
+    S.slides = [];
+    for (const n of list) {
+      const xml = new DOMParser().parseFromString(await zip.file(n).async('string'), 'application/xml');
+      const els = [];
+      for (const sp of [...xml.getElementsByTagNameNS('*', 'sp'), ...xml.getElementsByTagNameNS('*', 'graphicFrame')]) {
+        const paras = [...sp.getElementsByTagNameNS('*', 'p')].filter(p => p.namespaceURI && p.namespaceURI.includes('drawingml'));
+        const text = paras.map(p => { let t = ''; for (const c of p.childNodes) { if (c.localName === 'r' || c.localName === 'fld') t += [...c.getElementsByTagNameNS('*', 't')].map(x => x.textContent).join(''); else if (c.localName === 'br') t += '\n'; } return t; }).join('\n');
+        const off = sp.getElementsByTagNameNS('*', 'off')[0];
+        if (text.trim()) els.push({ text, x: off ? +off.getAttribute('x') : 0, y: off ? +off.getAttribute('y') : 0 });
+      }
+      const title = (els.slice().sort((a, b) => a.y - b.y || a.x - b.x).find(e => e.text.trim().length < 60 && !/</.test(e.text)) || els[0] || { text: '' }).text.trim().split('\n')[0];
+      S.slides.push({ els, title });
+    }
+    const sel = $('slSel');
+    sel.innerHTML = S.slides.map((s, i) => `<option value="${i}">${i + 1}. ${esc(s.title.slice(0, 40) || '(텍스트 없음)')}</option>`).join('');
+    sel.disabled = false; $('bSlide').disabled = false;
+    $('ppMsg').textContent = `${f.name} · ${S.slides.length}장. 슬라이드를 고르고 ‘이 슬라이드 넣기’를 누르세요.`;
+    const want = parseInt($('slNo').value, 10); if (want && S.slides[want - 1]) sel.value = want - 1;
+  } catch (e) { $('ppMsg').textContent = '슬라이드 파일을 읽지 못했어요: ' + e.message; }
+}
+async function slideOrder(zip) {
+  try {
+    const pres = new DOMParser().parseFromString(await zip.file('ppt/presentation.xml').async('string'), 'application/xml');
+    const rels = new DOMParser().parseFromString(await zip.file('ppt/_rels/presentation.xml.rels').async('string'), 'application/xml');
+    const map = {}; for (const r of rels.getElementsByTagNameNS('*', 'Relationship')) map[r.getAttribute('Id')] = 'ppt/' + r.getAttribute('Target').replace(/^\/?ppt\//, '');
+    return [...pres.getElementsByTagNameNS('*', 'sldId')].map(s => map[s.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id') || s.getAttribute('r:id')]).filter(Boolean);
+  } catch (e) { return []; }
+}
+function slideIds(url) {
+  return { pid: (/\/presentation\/(?:u\/\d+\/)?d\/([\w-]+)/.exec(url) || [])[1], sid: (/slide=id\.([\w-]+)/.exec(url) || [])[1] };
+}
+const parseBlock = r => { if (!r) return null; if (r.payload && typeof r.payload === 'object') return r.payload; for (const c of r.content || []) if (c.type === 'text') { try { return JSON.parse(c.text); } catch (e) { } } return null; };
+const linkBtn = document.getElementById('bLink');
+if (linkBtn) linkBtn.onclick = async () => {
+  const msg = t => $('lkMsg').textContent = t;
+  const { pid, sid } = slideIds($('slUrl').value.trim()); const no = parseInt($('lkNo').value, 10);
+  if (!pid) return msg('구글 슬라이드 링크를 확인해 주세요.');
+  const mcp = await cuse('mcp');
+  const gs = gsCfg();
+  if (!mcp && !gs.url) { $('gsBox').open = true; return msg('이 파일에서 링크로 불러오려면 아래 ‘Apps Script 연결’을 한 번 설정해 주세요.'); }
+  try {
+    msg('슬라이드 불러오는 중…');
+    let els, viaGs = !mcp;
+    if (mcp) try {
+      let pageId = sid;
+      if (no) {
+        const pr = parseBlock(await mcp.callTool(SLIDES, 'read_presentation', { presentationId: pid, fields: ['slides.objectId'] }));
+        const sl = (pr && (pr.slides || (pr.content && pr.content.slides))) || [];
+        if (!sl[no - 1]) return msg(`슬라이드 ${no}번이 없어요 (전체 ${sl.length}장).`);
+        pageId = sl[no - 1].objectId;
+      }
+      if (!pageId) return msg('슬라이드 번호를 넣거나, 그 슬라이드를 연 상태의 링크를 넣어 주세요.');
+      const pg = parseBlock(await mcp.callTool(SLIDES, 'read_slide_page', { presentationId: pid, pageId, fields: ['pageElements(objectId,transform,shape(text(textElements(textRun(content)))))'] }));
+      const pes = (pg && (pg.pageElements || (pg.content && pg.content.pageElements))) || [];
+      els = pes.map(e => ({ text: ((e.shape && e.shape.text && e.shape.text.textElements) || []).map(x => (x.textRun && x.textRun.content) || '').join(''), x: (e.transform && e.transform.translateX) || 0, y: (e.transform && e.transform.translateY) || 0 }));
+    } catch (e) { if (!gs.url) throw e; viaGs = true; }
+    if (viaGs) {
+      if (!no && !sid) return msg('슬라이드 번호를 넣거나, 그 슬라이드를 연 상태의 링크를 넣어 주세요.');
+      const q = new URLSearchParams({ key: gs.key, id: pid }); if (no) q.set('n', no); else q.set('slide', sid);
+      if (!/^https:\/\/script\.google(usercontent)?\.com\/.+\/exec/.test(gs.url) && !/localhost/.test(gs.url)) return msg('웹 앱 URL은 https://script.google.com/macros/s/…/exec 형태여야 해요 (…/dev 말고 …/exec).');
+      const j = await gsJsonp(gs.url, q);
+      if (j.error) return msg('불러오지 못했어요: ' + j.error);
+      els = j.elements || [];
+    }
+    const parsed = Engine.parseSlide(els);
+    if (!(await reviewCopy(parsed))) return msg('바뀐 문안을 반영하지 않았어요');
+    S.rawSlide = els.map(e => e.text).filter(Boolean).join('\n\n');
+    applyParsed(parsed);
+    await brandCheck(parsed);
+    msg('불러왔어요: ' + (S.copy.nameKo || '(제품명 없음)'));
+    if (S.els.length) { syncCopy(); toast('문안을 캔버스에 반영했어요'); }
+  } catch (e) {
+    const c = e && e.code;
+    if (e && (e.message === 'gs_load' || e.message === 'gs_timeout')) return msg('Apps Script에서 답이 없어요. ① 웹 앱 URL이 …/exec로 끝나는지 ② 배포 액세스가 ‘모든 사용자’ 또는 ‘회사 내 사용자’인지 ③ 회사 내 사용자로 배포했다면 이 브라우저가 회사 구글 계정에 로그인돼 있는지 ④ 코드를 고친 뒤 새 버전으로 다시 배포했는지 확인해 주세요.');
+    msg(c === 'server_not_connected' || c === 'needs_reauth' ? 'Google Slides 연결이 필요해요. claude.ai 설정 › 커넥터에서 Google Slides를 연결한 뒤 다시 눌러 주세요.' : c === 'not_granted' || c === 'denied' ? '슬라이드 읽기를 허용해야 불러올 수 있어요.' : '불러오지 못했어요: ' + ((e && e.message) || e));
+  }
+};
+function gsJsonp(url, q) {
+  // <script> request: works with "모든 사용자" and with "회사 내 사용자" deployments (uses the browser's Google login)
+  return new Promise((res, rej) => {
+    const cb = '__akg' + Date.now(); q.set('callback', cb);
+    const s = document.createElement('script'); let done = false;
+    const end = () => { delete window[cb]; s.remove(); };
+    window[cb] = d => { done = true; end(); res(d); };
+    s.onerror = () => { if (!done) { end(); rej(new Error('gs_load')); } };
+    setTimeout(() => { if (!done) { end(); rej(new Error('gs_timeout')); } }, 20000);
+    s.src = url + (url.includes('?') ? '&' : '?') + q.toString();
+    document.head.appendChild(s);
+  });
+}
+function gsCfg() { let s = {}; try { s = JSON.parse(localStorage.getItem('akeiby-gs2') || '{}'); } catch (e) { } return s.url ? s : Object.assign({}, window.GS_DEFAULT || {}); }
+function gsInit() {
+  const c = Object.assign({}, window.GS_DEFAULT || {}, gsCfg());
+  if ($('gsUrl')) { $('gsUrl').value = c.url || ''; $('gsKey').value = c.key || ''; }
+  const st = () => { const g = gsCfg(); $('gsState').textContent = IN_CLAUDE ? 'claude.ai에서는 Google Slides 연결로 읽어요. 이 설정은 파일로 열 때 쓰여요.' : g.url ? (window.GS_DEFAULT && g.url === window.GS_DEFAULT.url ? '기본 연결 사용 중 (설정할 필요 없어요)' : '직접 넣은 연결 사용 중') : '아직 설정 안 됨'; };
+  const sv = () => { try { localStorage.setItem('akeiby-gs2', JSON.stringify({ url: $('gsUrl').value.trim(), key: $('gsKey').value.trim() })); } catch (e) { } st(); };
+  if ($('gsUrl')) { $('gsUrl').oninput = sv; $('gsKey').oninput = sv; st(); }
+}
+$('fPp').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) loadDeck(f); };
+$('dropPp').onclick = () => $('fPp').click();
+$('slNo').onchange = () => { const n = parseInt($('slNo').value, 10); if (n && S.slides[n - 1]) $('slSel').value = n - 1; };
+$('slSel').onchange = () => { $('slNo').value = +$('slSel').value + 1; };
+$('bSlide').onclick = async () => {
+  const s = S.slides[+$('slSel').value]; if (!s) return;
+  const parsed = Engine.parseSlide(s.els);
+  if (!(await reviewCopy(parsed))) return;
+  S.rawSlide = s.els.map(e => e.text).join('\n\n');
+  applyParsed(parsed); brandCheck(parsed);
+  toast(`${+$('slSel').value + 1}번 슬라이드 문안을 넣었어요`);
+  if (S.els.length) syncCopy();
+};
+$('bPaste').onclick = () => {
+  const t = $('paste').value; if (!t.trim()) return;
+  const parts = t.split(/(?=<\s*(?:앞면|뒷면))/);
+  S.rawSlide = t; const pp = Engine.parseSlide(parts.map((p, i) => ({ text: p, x: i, y: i }))); applyParsed(pp); toast('문안을 정리했어요'); brandCheck(pp);
+  if (S.els.length) syncCopy();
+};
+
+/* ---------- marks: uploaded artwork ---------- */
+async function fileToImageEl(f) {
+  const bytes = new Uint8Array(await f.arrayBuffer());
+  const ext = (f.name.split('.').pop() || '').toLowerCase();
+  if (ext === 'pdf' || ext === 'ai') {
+    const doc = await pdfjsLib.getDocument({ data: bytes.slice() }).promise, pg = await doc.getPage(1), vp = pg.getViewport({ scale: 1 });
+    const sc = Math.min(4, 1200 / vp.width), v2 = pg.getViewport({ scale: sc });
+    const c = document.createElement('canvas'); c.width = v2.width; c.height = v2.height;
+    await pg.render({ canvasContext: c.getContext('2d'), viewport: v2, background: 'rgba(0,0,0,0)' }).promise;
+    return { fmt: 'pdf', b64: b64(bytes), preview: c.toDataURL('image/png'), wmm: vp.width * 25.4 / 72, hmm: vp.height * 25.4 / 72 };
+  }
+  if (ext === 'png' || ext === 'jpg' || ext === 'jpeg') {
+    const url = 'data:image/' + (ext === 'png' ? 'png' : 'jpeg') + ';base64,' + b64(bytes);
+    const im = await new Promise((r, j) => { const i = new Image(); i.onload = () => r(i); i.onerror = j; i.src = url; });
+    return { fmt: ext === 'png' ? 'png' : 'jpg', b64: b64(bytes), preview: url, ar: im.naturalHeight / im.naturalWidth };
+  }
+  if (ext === 'eps' || ext === 'ps') {
+    let txt = ''; for (let i = 0; i < bytes.length; i += 0x8000) txt += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    const r = EPS.toVector(txt);
+    const m = (r.digits || '').match(/\d{12,13}/g) || [];
+    const code = m.map(x => Engine.ean13(x) ? Engine.ean13(x).digits : null).find(Boolean) || null;
+    const hasGlyphs = r.paths.some(p => p.some(c => c[0] === 'C'));
+    return { fmt: 'eps', vec: r, code, hasGlyphs };
+  }
+  throw new Error('PDF, AI, EPS, PNG, JPG 파일만 쓸 수 있어요');
+}
+function placeArt(role, data, label, at) {
+  if (data.fmt === 'eps') return placeEps(role, data, label, at);
+  // replaces the element with this role (barcode / recycle / food) by the uploaded artwork, keeping its spot
+  const old = S.els.find(e => e.role === role);
+  let box;
+  if (old) box = Engine.elBox(old, BRAND);
+  else if (at) box = at;
+  else { const k = S.a && S.a.cols.find(c => c.role === 'back'); if (!k) return toast('먼저 칼선을 올려 주세요'); box = { x: k.x0 + 10, y: S.a.bot - 40, w: 25, h: 25 }; }
+  const ar = data.ar || (data.hmm / data.wmm) || 1;
+  // 원래 자리 크기 안에 비율 유지 (실제 크기를 아는 파일은 그보다 키우지 않음)
+  const w = Math.min(box.w, box.h / ar, data.wmm || Infinity), h = w * ar;
+  snap();
+  S.els = S.els.filter(e => e !== old);
+  const el = { id: role + Date.now(), type: 'image', role, fmt: data.fmt, b64: data.b64, preview: data.preview, x: box.x, y: box.y + box.h - h, w, h, ar, label, blk: old && old.blk };
+  S.els.push(el); setSel([el.id]); render(); inspector(); save();
+}
+function placeEps(role, d, label, at) {
+  const old = S.els.find(e => e.role === role);
+  // barcode EPS whose number we can read and whose digits are font text: redraw it as a standard EAN-13 (bars + digits)
+  if (role === 'barcode' && d.code && !d.hasGlyphs) {
+    snap(); S.copy.barcode = d.code; $('cBar').value = d.code; barState();
+    if (old && old.type === 'barcode') old.code = d.code;
+    else { const b = old ? Engine.elBox(old, BRAND) : null; S.els = S.els.filter(e => e !== old); const k = S.a && S.a.cols.find(c => c.role === 'back'); S.els.push({ id: 'b' + Date.now(), type: 'barcode', role: 'barcode', code: d.code, x: b ? b.x : k.x0 + 7, y: b ? b.y + b.h - 23.3 : S.a.bot - 30, scale: 0.9 }); }
+    render(); inspector(); save();
+    return toast(`EPS에서 바코드 번호 ${d.code}를 읽어 같은 바코드를 벡터로 그렸어요`, 5000);
+  }
+  if (!d.vec.paths.length) return toast(d.code ? `EPS 그림은 못 읽었지만 번호 ${d.code}는 찾았어요. 바코드 번호 칸에 넣었어요.` : 'EPS를 읽지 못했어요. PDF나 AI로 저장해서 올려 주세요.', 6000), d.code && ($('cBar').value = d.code, formToCopy(), syncCopy());
+  snap();
+  let box;
+  if (old) box = Engine.elBox(old, BRAND); else if (at) box = at; else { const k = S.a.cols.find(c => c.role === 'back'); box = { x: k.x0 + 10, y: S.a.bot - 40, w: 30, h: 25 }; }
+  // 원래 자리(바코드·마크 칸) 크기에 맞춰 비율 유지해서 넣음
+  const ar = d.vec.h / d.vec.w, w = Math.min(d.vec.w, box.w, box.h / ar), h = w * ar;
+  S.els = S.els.filter(e => e !== old);
+  const el = { id: role + Date.now(), type: 'vec', role, paths: d.vec.paths, vw: d.vec.w, vh: d.vec.h, x: box.x, y: box.y + box.h - h, w, h, fill: 'black', label, blk: old && old.blk };
+  S.els.push(el); setSel([el.id]); render(); inspector(); save();
+  toast(label + ' EPS를 벡터로 넣었어요' + (d.code && !d.hasGlyphs ? '' : ''), 4000);
+}
+// 마크 파일 올리기 (하나로 통합): 분리배출·식품용·올린 마크를 골라 둔 상태면 그 자리를 바꾸고, 아니면 분리배출 표시 줄 왼쪽에 새로 추가
+$('fMark').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  if (!S.a) return toast('먼저 칼선을 올려 주세요');
+  try {
+    const d = await fileToImageEl(f);
+    const one = S.sel && S.sel.length === 1 ? S.els.find(x => x.id === S.sel[0]) : null;
+    if (one && one.role && (one.role === 'recycle' || one.role === 'food' || one.role.startsWith('mark'))) { placeArt(one.role, d, f.name.replace(/\.[^.]+$/, ''), null); if (d.fmt !== 'eps') toast('고른 마크를 올린 파일로 바꿨어요'); return; }
+    const row = S.els.filter(x => !x.hidden && x.role && (x.role === 'recycle' || x.role === 'food' || x.role.startsWith('mark'))).map(x => Engine.elBox(x, BRAND));
+    let at;
+    let moved = false;
+    if (row.length) {
+      const l = row.reduce((p, q) => q.x < p.x ? q : p), r = row.reduce((p, q) => q.x + q.w > p.x + p.w ? q : p), h = Math.max(...row.map(b => b.h)), bot = Math.max(...row.map(b => b.y + b.h)), top = Math.min(...row.map(b => b.y));
+      at = { x: l.x - h * 0.15 - h, y: bot - h, w: h, h };
+      // 왼쪽 자리가 바코드 등과 겹치거나 면 안전선을 넘으면 마크 줄 위로
+      const K = S.a.cols.find(c => c.x0 <= l.x && l.x <= c.x1), minX = K ? K.x0 + Engine.safe(S.a, BRAND).h : -1e9;
+      const hit = S.els.some(x => !x.hidden && x.type !== 'flow' && x.role !== 'chip' && x.role !== 'bg' && !(x.role && (x.role === 'recycle' || x.role === 'food' || x.role.startsWith('mark'))) && (() => { const b = Engine.elBox(x, BRAND); return b.x < at.x + at.w && at.x < b.x + b.w && b.y < at.y + at.h && at.y < b.y + b.h; })());
+      if (hit || at.x < minX) { at = { x: r.x + r.w - h, y: top - h * 0.15 - h, w: h, h }; moved = true; }
+    }
+    placeArt('mark' + Date.now(), d, f.name.replace(/\.[^.]+$/, ''), at);
+    if (d.fmt !== 'eps') toast(moved ? '옆자리가 좁아서 마크 줄 위에 넣었어요. 문안과 겹치면 옮겨 주세요' : '마크 파일을 넣었어요. 캔버스에서 옮기거나 크기를 바꿀 수 있어요', 5000);
+  } catch (er) { toast(er.message, 5000); }
+};
+for (const [inp, role, label] of [['fBarImg', 'barcode', '바코드']]) {
+  $(inp).onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    try { const d = await fileToImageEl(f); placeArt(role, d, label); if (d.fmt !== 'eps') toast(label + ' 파일을 넣었어요'); } catch (er) { toast(er.message, 5000); }
+    e.target.value = '';
+  };
+}
+
+/* ---------- layout ---------- */
+function autoLayout() {
+  if (!S.a) return;
+  formToCopy(); snap();
+  const keep = S.els.filter(e => e.type === 'image');   // uploaded marks survive a re-layout
+  S.els = Engine.buildTemplate(S.a, S.copy, BRAND);
+  for (const im of keep) { const at = S.els.find(e => e.role === im.role); if (at) { const b = Engine.elBox(at, BRAND); im.x = b.x; im.y = b.y + b.h - im.h; S.els = S.els.filter(e => e !== at); } S.els.push(im); }
+  setSel([]); render(); inspector(); save();
+  const fl = S.els.find(e => e.type === 'flow');
+  if (fl && fl._overflow) toast('뒷면 문안이 넘쳐요. 영역을 키우거나 글자를 줄여 주세요', 5000);
+}
+function syncCopy() {
+  formToCopy(); snap();
+  for (const el of S.els) {
+    if (el.bind === 'tagline' && !S.copy.tagline) continue;
+    if (el.bind) el.text = (el.bind === 'nameKo' || el.bind === 'nameEn') ? (BRAND.template === 'simpleef' ? S.copy[el.bind] || '' : Engine.stripBrand(S.copy[el.bind])) : el.bind === 'back' && BRAND.template === 'simpleef' ? (sp => el.csIn ? [sp.back, ...(sp.cs.length ? sp.cs : Engine.CS_DEFAULT)].join('\n') : sp.back)(Engine.splitCS(S.copy.back)) : (S.copy[el.bind] || '');
+    if (el.caps && el.text) el.text = el.text.replace(/^simpleef\s+/i, '').toUpperCase();
+    if (el.type === 'barcode') el.code = S.copy.barcode || '';
+    if (el.type === 'recycle') { el.material = S.copy.material || '종이'; el.sub = S.copy.materialSub || ''; el.subPt = S.copy.materialSubPt || 0; }
+  }
+  const back = S.a && S.a.cols.find(c => c.role === 'back');
+  const rec = S.els.find(e => e.role === 'recycle');
+  if (!S.copy.recycle && rec) S.els = S.els.filter(e => e !== rec);
+  if (S.copy.recycle && !rec && back) { const bc = S.els.find(e => e.role === 'barcode'); const b = bc ? Engine.elBox(bc, BRAND) : { y: S.a.bot - 30, h: 23 }; S.els.push({ id: 'r' + Date.now(), type: 'recycle', role: 'recycle', material: S.copy.material || '종이', sub: S.copy.materialSub || '', subPt: S.copy.materialSubPt || 0, x: back.x1 - 7 * S.a.W / 100 - 15, y: b.y + b.h - 15, w: 15, fill: 'black' }); }
+  applyFood();
+  if (!S.els.some(e => e.role === 'barcode') && back) S.els.push({ id: 'b' + Date.now(), type: 'barcode', role: 'barcode', code: S.copy.barcode, x: back.x0 + 7 * S.a.W / 100, y: S.a.bot - 7 * S.a.W / 100 - 23.3, scale: 0.9 });
+  if (!S.els.some(e => e.role === 'chip')) S.els.push(...Engine.pantoneChip(S.a, BRAND));
+  render(); inspector(); save();
+}
+$('bAuto').onclick = async () => { if (!S.els.length || await ask('디자인을 처음부터 다시 앉힐까요? 캔버스에서 손본 내용은 바뀌어요. (올린 바코드·마크 파일은 유지돼요)')) autoLayout(); };
+$('bSync').onclick = () => { syncCopy(); toast('문안·바코드·마크를 반영했어요'); };
+
+/* ---------- canvas ---------- */
+const cv = $('cv');
+let gArt, gCut, gSel;
+function fit() {
+  // 위 툴바(60px)와 아래 확대 버튼(60px)을 피해서 가운데 맞춤
+  const a = S.a, b = a.bbox, m = 8, r = cv.getBoundingClientRect(), T = 60, Bm = 60;
+  const cw = b.x1 - b.x0 + 2 * m + 30, ch = b.y1 - b.y0 + 2 * m, aw = Math.max(50, r.width), ah = Math.max(50, r.height - T - Bm);
+  const s = Math.min(aw / cw, ah / ch);
+  S.vb = { w: r.width / s, h: r.height / s };
+  S.vb.x = b.x0 - m - (aw / s - cw) / 2; S.vb.y = b.y0 - m - T / s - (ah / s - ch) / 2;
+  setVB();
+}
+function setVB() { const v = S.vb; if (!v) return; cv.setAttribute('viewBox', `${v.x} ${v.y} ${v.w} ${v.h}`); const r = cv.getBoundingClientRect(); $('zPct').textContent = Math.round(r.width / v.w / 3.78 * 100) + '%'; drawSel(); }
+function zoom(f, cx, cy) { const v = S.vb; if (!v) return; if (cx == null) { cx = v.x + v.w / 2; cy = v.y + v.h / 2; } v.x = cx - (cx - v.x) * f; v.y = cy - (cy - v.y) * f; v.w *= f; v.h *= f; setVB(); }
+$('zIn').onclick = () => zoom(0.8); $('zOut').onclick = () => zoom(1.25); $('zFit').onclick = fit;
+window.addEventListener('resize', () => S.a && fit());
+const PC = new Map();
+function primsOf(el) {
+  if (el.type === 'image') return [{ image: el, cmds: [] }];
+  const key = JSON.stringify(el, (k, v) => k.startsWith('_') ? undefined : v);
+  const c = PC.get(el.id);
+  if (c && c.key === key) { Object.assign(el, c.meta); return c.p; }
+  const p = Engine.prims(el, BRAND);
+  for (const q of p) if (q.cmds && q.cmds.length) q.d = Engine.toD(q.cmds);   // SVG 경로 글자도 같이 기억
+  PC.set(el.id, { key, p, meta: { _w: el._w, _h: el._h, _overflow: el._overflow } });
+  return p;
+}
+// 안전 영역: 각 면 위아래 11mm, 양옆 8mm 안쪽만
+function zones() {
+  const a = S.a; if (!a) return [];
+  const { v: SAFE_V, h: SAFE_H } = Engine.safe(a, BRAND);
+  const Z = a.cols.map(c => ({ x0: c.x0 + SAFE_H, y0: a.top + SAFE_V, x1: c.x1 - SAFE_H, y1: a.bot - SAFE_V }));
+  for (const z of [a.lid, a.bottom]) if (z) Z.push({ x0: z.x0 + SAFE_H, y0: z.y0 + SAFE_V, x1: z.x1 - SAFE_H, y1: z.y1 - SAFE_V });
+  const tf = Engine.topFlapZone(a); if (tf) Z.push(tf);
+  return Z.filter(z => z.x1 - z.x0 > 2 && z.y1 - z.y0 > 2);
+}
+const freeEl = el => el.hidden || el.lock || el.role === 'bg' || el.role === 'chip' || el.role === 'toplogo' || el.layer === 'info';
+function zoneFor(b, Z) {
+  const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+  let best = null, bd = 1e9;
+  for (const z of Z) { const dx = Math.max(z.x0 - cx, 0, cx - z.x1), dy = Math.max(z.y0 - cy, 0, cy - z.y1), d = dx * dx + dy * dy; if (d < bd) { bd = d; best = z; } }
+  return best;
+}
+// 덩어리(block) 단위로 안전 영역에 맞춤: 같은 덩어리는 같이 옮기고, 넘치면 같은 비율로 줄여 간격을 유지
+// 기본 덩어리 = 같은 면에 있는 요소 전부. 직접 옮기거나 크기를 바꾼 요소는 그 선택 묶음이 새 덩어리가 됨
+function blkOf(els) { const k = 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); for (const el of els) el.blk = k; }
+function clampAll() {
+  const Z = zones(); if (!Z.length) return;
+  const groups = new Map();
+  for (const el of S.els) {
+    if (freeEl(el)) continue;
+    let k = el.blk;
+    if (!k) { primsOf(el); k = 'z' + Z.indexOf(zoneFor(Engine.elBox(el, BRAND), Z)); }
+    if (!groups.has(k)) groups.set(k, []); groups.get(k).push(el);
+  }
+  for (const [k, els] of groups) {
+    els.forEach(primsOf);
+    let U = boxOf(els); const z = k[0] === 'z' ? Z[+k.slice(1)] : zoneFor(U, Z); if (!z) continue;
+    const zw = z.x1 - z.x0, zh = z.y1 - z.y0;
+    if (U.w > zw + 0.01 || U.h > zh + 0.01) {
+      // 줄일 때 기준점: 바닥 쪽 묶음은 아랫선, 위쪽 묶음은 윗선에 붙은 채로 줄임
+      // 제목 글자는 7pt 밑으로 줄이지 않음 (본문 문안 상자는 따로 6pt 규칙)
+      const tmin = S.a && Engine.safe(S.a, BRAND).k < 0.8 ? 0 : Math.max(0, ...els.filter(x => x.type === 'text' && !x.role).map(x => 7 * 25.4 / 72 / x.size));
+      const f = Math.max(Math.min(zw / U.w, zh / U.h), Math.min(1, tmin)), foot = U.y + U.h / 2 > (z.y0 + z.y1) / 2;
+      const ax = U.x + U.w / 2, ay = foot ? Math.min(U.y + U.h, z.y1) : Math.max(U.y, z.y0);
+      for (const el of els) { const b = Engine.elBox(el, BRAND); scaleEl(el, f, ax + (b.x - ax) * f, ay + (b.y - ay) * f); }
+      els.forEach(primsOf); U = boxOf(els);
+    }
+    const dx = U.x < z.x0 ? z.x0 - U.x : U.x + U.w > z.x1 ? z.x1 - U.x - U.w : 0;
+    const dy = U.y < z.y0 ? z.y0 - U.y : U.y + U.h > z.y1 ? z.y1 - U.y - U.h : 0;
+    if (dx || dy) for (const el of els) { el.x += dx; el.y += dy; }
+  }
+}
+// 분판 미리보기: 판별로 잉크가 얼마나 들어가는지 (진할수록 많이)
+const PLATES = { c: ['#00a0e9', 0], m: ['#e4007f', 1], y: ['#f5d800', 2], k: ['#1a1a1a', 3] };
+// 별색판: 브랜드 색 중 spot 이름이 있는 것마다 하나씩 ('s:navy', 's:green' …)
+const spotKeys = () => Object.keys(BRAND.colors).filter(k => BRAND.colors[k].spot);
+function buildSepOpts() {
+  const sel = $('sepView'); if (!sel) return;
+  const base = [['', '컬러'], ['c', 'C 판'], ['m', 'M 판'], ['y', 'Y 판'], ['k', 'K 판']];
+  const sp = spotKeys().map(k => ['s:' + k, BRAND.colors[k].spot.replace(/^PANTONE\s*/, '') + ' 별색판']);
+  sel.innerHTML = [...base, ...sp].map(([v, t]) => `<option value="${v}">${t}</option>`).join('');
+  if (S.sep && !sel.querySelector(`option[value="${S.sep}"]`)) S.sep = null;
+  sel.value = S.sep || '';
+}
+// 화면에 보일 색: 별색은 실제 잉크에 가까운 색(spotHex)
+const viewHex = fill => { const c = BRAND.colors[fill] || BRAND.colors.black; return (c.spot && S.spot && c.spotHex) || c.hex; };
+function inkHex(fill) {
+  const col = BRAND.colors[fill]; if (!S.sep) return viewHex(fill);
+  const sk = S.sep.startsWith('s:') ? S.sep.slice(2) : null;
+  const [hex, idx] = sk ? [(BRAND.colors[sk] || {}).spotHex || (BRAND.colors[sk] || {}).hex || '#888', -1] : PLATES[S.sep];
+  if (fill === 'black' && S.op !== false && S.sep !== 'k') return null;   // 오버프린트: 다른 판을 뚫지 않음
+  const spot = !!(col.spot && S.spot);
+  // 별색판: 그 별색 자리만 / CMYK 판: 별색 자리는 비움
+  const t = idx < 0 ? (fill === sk ? 1 : 0) : (spot ? 0 : col.cmyk[idx]);
+  const n = parseInt(hex.slice(1), 16), mix = (v, sh) => Math.round(255 - (255 - ((v >> sh) & 255)) * t);
+  return `rgb(${mix(n, 16)},${mix(n, 8)},${mix(n, 0)})`;
+}
+function render() {
+  if (!S.g) return;
+  cv.innerHTML = `<rect x="0" y="0" width="${S.g.pageW}" height="${S.g.pageH}" fill="#ffffff"/>`;
+  gArt = document.createElementNS(NS, 'g'); gCut = document.createElementNS(NS, 'g'); gSel = document.createElementNS(NS, 'g');
+  cv.append(gArt, gCut, gSel);
+  let h = '';
+  for (const el of S.els) if (el.after) { const p = S.els.find(e => e.id === el.after); if (p && !p.hidden) { primsOf(p); el.y = p.y + (p.text ? p._h + (el.gap || 0) : 0); } }
+  clampAll();
+  for (const el of S.els) {
+    if (el.hidden || (S.glueBlank && el.role === 'bg' && el.panel === 'glue')) continue;
+    h += `<g data-id="${esc(el.id)}"${el.lock ? ' data-lock="1"' : ''}>` + (el.clip ? `<clipPath id="cp-${esc(el.id)}"><rect x="${el.clip.x}" y="${el.clip.y}" width="${el.clip.w}" height="${el.clip.h}"/></clipPath><g clip-path="url(#cp-${esc(el.id)})">` : '');
+    if (el.type === 'image') h += `<image${S.sep ? ' opacity=".25"' : ''} href="${el.preview}" x="${el.x}" y="${el.y}" width="${el.w}" height="${el.h}" preserveAspectRatio="none"/>`;
+    else for (const p of primsOf(el)) if (p.fill && p.cmds.length) { const c = inkHex(p.fill); if (c) h += `<path d="${p.d || Engine.toD(p.cmds)}" fill="${c}"${p.eo ? ' fill-rule="evenodd"' : ''}/>`; }
+    if (el.clip) h += '</g>';
+    if (el.type === 'flow') h += `<rect x="${el.x}" y="${el.y}" width="${el.w}" height="${el.h}" fill="transparent" stroke="${el._overflow ? '#f2652a' : 'none'}" stroke-width="0.4" stroke-dasharray="2 1"/>`;
+    if (!el.lock) { const b = Engine.elBox(el, BRAND); h += `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="transparent"/>`; }
+    h += '</g>';
+  }
+  gArt.innerHTML = h;
+  if (S.showCut) {
+    let c = '';
+    for (const s of (S.a.segs || S.g.segs)) {
+      const red = s.crease;
+      const d = s.t === 'L' ? `M${s.p[0][0]} ${s.p[0][1]}L${s.p[1][0]} ${s.p[1][1]}` : `M${s.p[0][0]} ${s.p[0][1]}C${s.p[1].join(' ')} ${s.p[2].join(' ')} ${s.p[3].join(' ')}`;
+      c += `<path d="${d}" fill="none" stroke="${red ? '#e8341c' : '#1650aa'}" stroke-width="0.35"${red ? ' stroke-dasharray="2 1"' : ''} vector-effect="non-scaling-stroke" pointer-events="none"/>`;
+    }
+    for (const z of zones()) c += `<rect x="${z.x0}" y="${z.y0}" width="${z.x1 - z.x0}" height="${z.y1 - z.y0}" fill="none" stroke="#00a0e9" stroke-width="0.3" stroke-dasharray="1 1.2" vector-effect="non-scaling-stroke" pointer-events="none"/>`;
+    gCut.innerHTML = c;
+  }
+  drawSel();
+  clearTimeout(S._pft); S._pft = setTimeout(() => { try { updPFBadge(); if ($('pf').classList.contains('on')) openPF(); } catch (e) { } }, 400);
+}
+S.sels = [];
+function setSel(ids) { S.sels = ids.filter(Boolean); S.sel = S.sels[S.sels.length - 1] || null; }
+function selEl() { return S.els.find(e => e.id === S.sel); }
+function selEls() { return S.els.filter(e => S.sels.includes(e.id)); }
+function boxOf(els) {
+  const bs = els.map(el => { primsOf(el); return Engine.elBox(el, BRAND); });
+  const x0 = Math.min(...bs.map(b => b.x)), y0 = Math.min(...bs.map(b => b.y)), x1 = Math.max(...bs.map(b => b.x + b.w)), y1 = Math.max(...bs.map(b => b.y + b.h));
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+// scale one element by f, its box top-left landing at (tx, ty)
+function scaleEl(el, f, tx, ty) {
+  delete el.after;
+  if (el.type === 'logo') el.w *= f;
+  else if (el.type === 'icon') el.s *= f;
+  else if (el.type === 'text') { el.size *= f; if (el.w) el.w *= f; }
+  else if (el.type === 'barcode') el.scale = Math.max(0.8, Math.min(2, (el.scale || 1) * f));
+  else if (el.type === 'recycle') el.w *= f;
+  else { el.w *= f; el.h *= f; }
+  Engine.prims(el, BRAND);
+  const b = Engine.elBox(el, BRAND); el.x += tx - b.x; el.y += ty - b.y;
+}
+// scale a set: mode 'group' keeps the arrangement (anchor = group top-left or centre), 'each' scales every element in place
+function scaleSet(els, f, mode, anchor) {
+  const G = boxOf(els), ax = anchor === 'tl' ? G.x : G.x + G.w / 2, ay = anchor === 'tl' ? G.y : G.y + G.h / 2;
+  for (const el of els) {
+    const b = Engine.elBox(el, BRAND);
+    if (mode === 'each') { const cx = b.x + b.w / 2, cy = b.y + b.h / 2; scaleEl(el, f, cx - b.w * f / 2, cy - b.h * f / 2); }
+    else scaleEl(el, f, ax + (b.x - ax) * f, ay + (b.y - ay) * f);
+  }
+}
+function snapLines(skip) {
+  const a = S.a, X = [], Y = [];
+  for (const c of a.cols) X.push(c.x0, c.x1, (c.x0 + c.x1) / 2);
+  Y.push(a.top, a.bot, (a.top + a.bot) / 2);
+  for (const z of [a.lid, a.bottom]) if (z) { X.push((z.x0 + z.x1) / 2); Y.push(z.y0, z.y1, (z.y0 + z.y1) / 2); }
+  for (const z of zones()) { X.push(z.x0, z.x1); Y.push(z.y0, z.y1); }
+  for (const el of S.els) { if (el.lock || el.hidden || skip.has(el.id)) continue; const b = Engine.elBox(el, BRAND); X.push(b.x, b.x + b.w, b.x + b.w / 2); Y.push(b.y, b.y + b.h, b.y + b.h / 2); }
+  return { X, Y };
+}
+function drawSel() {
+  if (!gSel) return; gSel.innerHTML = '';
+  if (!S.vb) return;
+  const px = S.vb.w / cv.getBoundingClientRect().width, els = selEls();
+  let h = '';
+  for (const el of els) { const b = Engine.elBox(el, BRAND); h += `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="none" stroke="#f2652a" stroke-width="${1.5 * px}" stroke-dasharray="${4 * px} ${3 * px}"${el.lock ? ' opacity=".5"' : ''}/>`; }
+  const mov = els.filter(e => !e.lock);
+  if (mov.length > 1) { const G = boxOf(mov); h += `<rect x="${G.x}" y="${G.y}" width="${G.w}" height="${G.h}" fill="none" stroke="#1f3a93" stroke-width="${1 * px}"/>`; }
+  if (mov.length) { const b = mov.length > 1 ? boxOf(mov) : Engine.elBox(mov[0], BRAND); h += `<rect data-h="1" x="${b.x + b.w - 5 * px}" y="${b.y + b.h - 5 * px}" width="${10 * px}" height="${10 * px}" fill="#f2652a" style="cursor:nwse-resize"/>`; }
+  if (drag && drag.guides) for (const g of drag.guides) h += g.x != null ? `<line x1="${g.x}" x2="${g.x}" y1="${S.vb.y}" y2="${S.vb.y + S.vb.h}" stroke="#e5007e" stroke-width="${1 * px}"/>` : `<line y1="${g.y}" y2="${g.y}" x1="${S.vb.x}" x2="${S.vb.x + S.vb.w}" stroke="#e5007e" stroke-width="${1 * px}"/>`;
+  if (drag && drag.marq) { const m = drag.marq; h += `<rect x="${Math.min(m.x0, m.x1)}" y="${Math.min(m.y0, m.y1)}" width="${Math.abs(m.x1 - m.x0)}" height="${Math.abs(m.y1 - m.y0)}" fill="#f2652a14" stroke="#f2652a" stroke-width="${1 * px}"/>`; }
+  gSel.innerHTML = h;
+}
+const toMM = e => { const r = cv.getBoundingClientRect(); return { x: S.vb.x + (e.clientX - r.left) / r.width * S.vb.w, y: S.vb.y + (e.clientY - r.top) / r.height * S.vb.h }; };
+let drag = null, spaceDown = false;
+cv.addEventListener('pointerdown', e => {
+  if (!S.g) return;
+  cv.setPointerCapture(e.pointerId);
+  const p = toMM(e), add = e.shiftKey || e.metaKey || e.ctrlKey;
+  if (e.button === 1 || e.button === 2 || spaceDown) { drag = { pan: true, sx: e.clientX, sy: e.clientY, vb: { ...S.vb } }; return; }
+  if (e.target.dataset && e.target.dataset.h) {
+    const mov = selEls().filter(x => !x.lock); snap();
+    blkOf(mov);
+    if (mov.length > 1) { drag = { gresize: true, p0: p, G: boxOf(mov), orig: JSON.stringify(mov), ids: mov.map(x => x.id) }; return; }
+    const el = mov[0]; drag = { resize: true, el, p0: p, o: JSON.parse(JSON.stringify(el)), b: Engine.elBox(el, BRAND) }; return;
+  }
+  const g = e.target.closest && e.target.closest('g[data-id]');
+  const hit = g && S.els.find(x => x.id === g.dataset.id);
+  // 더블클릭(같은 요소를 0.4초 안에 두 번): 글자는 그 자리에서 고치기, 문안은 속성 패널 글상자로
+  const now = Date.now(), dbl = hit && S._lastDown && S._lastDown.id === hit.id && now - S._lastDown.t < 400;
+  S._lastDown = hit ? { id: hit.id, t: now } : null;
+  if (dbl && !hit.lock && !e.shiftKey) { S._lastDown = null; e.preventDefault(); setTimeout(() => dblEdit(hit), 60); return; }
+  if (!hit || hit.lock) { drag = { marq: { x0: p.x, y0: p.y, x1: p.x, y1: p.y }, lockId: hit ? hit.id : null, add, base: S.sels.slice() }; return; }
+  const grp = hit.grp && !e.altKey ? S.els.filter(x => x.grp === hit.grp).map(x => x.id) : [hit.id];
+  if (add) { const has = S.sels.includes(hit.id); setSel(has ? S.sels.filter(i => !grp.includes(i)) : [...S.sels, ...grp.filter(i => !S.sels.includes(i))]); drawSel(); inspector(); if (has) return; }
+  else if (!S.sels.includes(hit.id)) setSel(grp);
+  else { S.sel = hit.id; }
+  drawSel(); inspector();
+  snap();
+  const movers = selEls().filter(x => !x.lock);
+  drag = { move: true, p0: p, items: movers.map(x => ({ el: x, x: x.x, y: x.y })), G: movers.length ? boxOf(movers) : null, lines: snapLines(new Set(movers.map(x => x.id))) };
+});
+cv.addEventListener('pointermove', e => {
+  if (!drag) return;
+  if (drag.pan) { const r = cv.getBoundingClientRect(); S.vb.x = drag.vb.x - (e.clientX - drag.sx) / r.width * S.vb.w; S.vb.y = drag.vb.y - (e.clientY - drag.sy) / r.height * S.vb.h; setVB(); return; }
+  const p = toMM(e);
+  if (drag.marq) { drag.marq.x1 = p.x; drag.marq.y1 = p.y; drawSel(); return; }
+  const dx = p.x - drag.p0.x, dy = p.y - drag.p0.y;
+  if (drag.move) {
+    // 실제로 옮기기 시작할 때만 선택한 것들을 한 덩어리로 묶음 (그냥 클릭은 배치 덩어리를 안 건드림)
+    if (!drag.blked && Math.hypot(dx, dy) > 0.01) { drag.blked = true; blkOf(drag.items.map(i => i.el)); }
+    let ddx = dx, ddy = dy; drag.guides = [];
+    if (drag.G && !e.altKey && !e.metaKey) {
+      const th = 6 * S.vb.w / cv.getBoundingClientRect().width, G = drag.G;
+      const cand = (vals, lines) => { let best = null; for (const v of vals) for (const l of lines) { const d = l - v; if (Math.abs(d) < th && (!best || Math.abs(d) < Math.abs(best.d))) best = { d, l }; } return best; };
+      const sx = cand([G.x + dx, G.x + G.w / 2 + dx, G.x + G.w + dx], drag.lines.X), sy = cand([G.y + dy, G.y + G.h / 2 + dy, G.y + G.h + dy], drag.lines.Y);
+      if (sx) { ddx += sx.d; drag.guides.push({ x: sx.l }); } if (sy) { ddy += sy.d; drag.guides.push({ y: sy.l }); }
+    }
+    for (const it of drag.items) { delete it.el.after; it.el.x = it.x + ddx; it.el.y = it.y + ddy; }
+  }
+  else if (drag.gresize) {
+    const G = drag.G, f = Math.max(0.05, (G.w + dx) / G.w), o = JSON.parse(drag.orig);
+    for (const src of o) { const el = S.els.find(x => x.id === src.id); Object.assign(el, src); }
+    const els = S.els.filter(x => drag.ids.includes(x.id)); scaleSet(els, f, 'group', 'tl');
+  }
+  else if (drag.resize) {
+    const el = drag.el, o = drag.o, b = drag.b, f = Math.max(0.1, (b.w + dx) / b.w);
+    if (el.type === 'logo') el.w = o.w * f;
+    else if (el.type === 'icon') el.s = o.s * f;
+    else if (el.type === 'text') { el.size = o.size * f; if (o.w) el.w = o.w * f; }
+    else if (el.type === 'barcode') el.scale = Math.max(0.8, Math.min(2, (o.scale || 1) * f));
+    else if (el.type === 'recycle') el.w = o.w * f;
+    else if (el.type === 'image' || el.type === 'vec' || el.type === 'food') { el.w = o.w * f; el.h = o.h * f; }
+    else { el.w = Math.max(2, o.w + dx); el.h = Math.max(2, o.h + dy); }
+  }
+  render();
+});
+cv.addEventListener('pointerup', () => {
+  if (!drag) return;
+  if (drag.marq) {
+    const m = drag.marq, x0 = Math.min(m.x0, m.x1), x1 = Math.max(m.x0, m.x1), y0 = Math.min(m.y0, m.y1), y1 = Math.max(m.y0, m.y1);
+    const px = S.vb.w / cv.getBoundingClientRect().width;
+    if (x1 - x0 < 4 * px && y1 - y0 < 4 * px) setSel(drag.add ? drag.base : drag.lockId ? [drag.lockId] : []);
+    else {
+      const ids = S.els.filter(el => !el.lock && !el.hidden).filter(el => { const b = Engine.elBox(el, BRAND); return b.x < x1 && b.x + b.w > x0 && b.y < y1 && b.y + b.h > y0; }).map(el => el.id);
+      setSel(drag.add ? [...new Set([...drag.base, ...ids])] : ids);
+    }
+    drag = null; drawSel(); inspector(); return;
+  }
+  if (drag.move || drag.resize || drag.gresize) { drag = null; render(); inspector(); save(); return; }
+  drag = null;
+});
+cv.addEventListener('contextmenu', e => e.preventDefault());
+function dblEdit(hit) {
+  setSel([hit.id]); drawSel(); inspector();
+  const g = document.querySelector(`#cv g[data-id="${CSS.escape(hit.id)}"]`);
+  if (hit.type === 'text' && g) editInline(hit, g);
+  else if (hit.type === 'flow') { $('insp').classList.add('on'); const ta = document.querySelector('#insp textarea[data-k="text"]'); if (ta) { ta.focus(); ta.scrollIntoView({ block: 'center' }); } }
+}
+// 글자 그 자리에서 고치기: Enter = 줄바꿈, ⌘Enter 또는 바깥 클릭 = 적용, Esc = 취소
+function editInline(el, g) {
+  const r = g.getBoundingClientRect(), ta = document.createElement('textarea'), px = r.height / Math.max(1, (el.text || '').split('\n').length);
+  ta.className = 'inl'; ta.value = el.text || '';
+  Object.assign(ta.style, { left: r.left - 4 + 'px', top: r.top - 4 + 'px', width: Math.max(r.width + 40, 120) + 'px', height: r.height + 16 + 'px', fontSize: Math.max(12, Math.min(40, px * 0.8)) + 'px' });
+  document.body.appendChild(ta); ta.focus(); ta.select();
+  let done = false;
+  const fin = ok => { if (done) return; done = true; if (ok && ta.value !== el.text) { snap(); el.text = ta.value; if (el.bind) { S.copy[el.bind] = ta.value; copyToForm(); } render(); inspector(); save(); } ta.remove(); };
+  ta.addEventListener('keydown', ev => { ev.stopPropagation(); if (ev.key === 'Escape') fin(false); if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) fin(true); });
+  ta.addEventListener('blur', () => fin(true));
+}
+cv.addEventListener('wheel', e => { e.preventDefault(); if (!S.vb) return; const p = toMM(e); zoom(e.deltaY > 0 ? 1.1 : 0.9, p.x, p.y); }, { passive: false });
+window.addEventListener('keydown', e => {
+  const t = e.target.tagName; if (t === 'INPUT' || t === 'TEXTAREA' || t === 'SELECT') return;
+  if (e.code === 'Space') { spaceDown = true; return; }
+  const mod = e.metaKey || e.ctrlKey;
+  if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
+  if (mod && e.key.toLowerCase() === 'v' && S.clip) { e.preventDefault(); paste(); return; }
+  if (mod && e.key.toLowerCase() === 'c' && S.sels.length) { e.preventDefault(); copySel(); return; }
+  if (e.key === '?' || (e.shiftKey && e.key === '/')) { $('hp').classList.toggle('on'); return; }
+  if (e.key === 'Escape') { for (const id of ['hp', 'pj', 'v3d', 'pf']) $(id).classList.remove('on'); }
+  if (mod && e.key.toLowerCase() === 'b' && S.sels.length) { e.preventDefault(); const t = selEls().filter(x => x.type === 'text' && !x.lock); if (t.length) { snap(); const on = !t.every(x => x.font === 'pt-b' || x.font === 'pt-k'); for (const x of t) x.font = on ? 'pt-b' : 'pt-m'; render(); inspector(); save(); } return; }
+  if (mod && e.key.toLowerCase() === 'g' && S.sels.length) { e.preventDefault(); e.shiftKey ? ungroup() : group(); return; }
+  if (mod && e.key.toLowerCase() === 'a') { e.preventDefault(); setSel(S.els.filter(x => !x.lock && !x.hidden).map(x => x.id)); drawSel(); inspector(); return; }
+  const els = selEls().filter(x => !x.lock); if (!S.sels.length) return;
+  if (e.key === 'Escape') { setSel([]); drawSel(); inspector(); return; }
+  if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); dup(); return; }
+  if ((e.key === 'Delete' || e.key === 'Backspace') && els.length) { e.preventDefault(); del(); return; }
+  const st = e.shiftKey ? 5 : 0.5, mv = { ArrowLeft: [-st, 0], ArrowRight: [st, 0], ArrowUp: [0, -st], ArrowDown: [0, st] }[e.key];
+  if (mv && els.length) { e.preventDefault(); snap(); blkOf(els.filter(x => !x.lock)); for (const el of els) { delete el.after; el.x += mv[0]; el.y += mv[1]; } render(); inspector(); save(); }
+});
+window.addEventListener('keyup', e => { if (e.code === 'Space') spaceDown = false; });
+
+/* ---------- undo ---------- */
+function snap() { S.undo.push(JSON.stringify(S.els)); if (S.undo.length > 60) S.undo.shift(); S.redo = []; }
+function undo() { if (!S.undo.length) return; S.redo.push(JSON.stringify(S.els)); S.els = JSON.parse(S.undo.pop()); render(); inspector(); save(); }
+function redo() { if (!S.redo.length) return; S.undo.push(JSON.stringify(S.els)); S.els = JSON.parse(S.redo.pop()); render(); inspector(); save(); }
+$('bUndo').onclick = undo; $('bRedo').onclick = redo;
+$('bCut').onclick = () => { S.showCut = !S.showCut; $('bCut').textContent = S.showCut ? '칼선 숨기기' : '칼선 보기'; render(); };
+$('bInsp').onclick = () => $('insp').classList.toggle('on');
+$('bShowAll').onclick = () => { const h = S.els.filter(x => x.hidden); if (!h.length) return toast('숨긴 요소가 없어요'); snap(); h.forEach(x => delete x.hidden); setSel(h.map(x => x.id)); render(); inspector(); save(); toast(h.length + '개를 다시 보이게 했어요'); };
+function copySel() { S.clip = JSON.stringify(selEls().filter(x => !x.lock)); toast('복사했어요 (⌘V로 붙여넣기)'); }
+function paste() {
+  snap(); const src = JSON.parse(S.clip), gm = {}, ids = [];
+  for (const [k, el] of src.entries()) { el.id = 'p' + Date.now() + k; el.x += 5; el.y += 5; delete el.bind; delete el.role; delete el.after; if (el.grp) el.grp = gm[el.grp] || (gm[el.grp] = 'g' + Date.now() + k); S.els.push(el); ids.push(el.id); }
+  blkOf(S.els.filter(x => ids.includes(x.id))); S.clip = JSON.stringify(src); setSel(ids); render(); inspector(); save();
+}
+function group() { const els = selEls().filter(x => !x.lock); if (els.length < 2) return; snap(); const g = 'g' + Date.now(); for (const el of els) el.grp = g; render(); inspector(); save(); toast('그룹으로 묶었어요 (더블클릭하면 하나만 선택)'); }
+function ungroup() { snap(); for (const el of selEls()) delete el.grp; render(); inspector(); save(); toast('그룹을 풀었어요'); }
+function dup() { const els = selEls().filter(x => !x.lock); if (!els.length) return; snap(); const ids = els.map((el, k) => { const n = JSON.parse(JSON.stringify(el)); n.id = 'd' + Date.now() + k; n.x += 3; n.y += 3; delete n.lock; delete n.bind; delete n.role; delete n.after; S.els.push(n); return n.id; }); blkOf(S.els.filter(x => ids.includes(x.id))); setSel(ids); render(); inspector(); save(); }
+function del() { snap(); const rm = new Set(selEls().filter(x => !x.lock).map(x => x.id)); S.els = S.els.filter(e => !rm.has(e.id)); setSel([]); render(); inspector(); save(); }
+
+/* ---------- add ---------- */
+document.querySelectorAll('[data-add]').forEach(b => b.onclick = () => {
+  if (!S.a) return; snap();
+  const c = S.a.cols.find(x => x.role === 'front') || S.a.cols[0];
+  const cx = c.x0 + c.w / 2, cy = S.a.top + S.a.H / 2;
+  const k = b.dataset.add, id = 'n' + Date.now();
+  const P0 = BRAND.template === 'simpleef' ? 'black' : (BRAND.primary || 'navy');
+  const el = k === 'text' ? { id, type: 'text', x: cx - 20, y: cy, size: 4, font: 'pt-b', fill: P0, text: '새 텍스트' }
+    : k === 'logo' ? (BRAND.logo ? { id, type: 'logo', x: cx - 25, y: cy, w: 50, fill: P0 } : { id, type: 'art', name: 'logo', x: cx - 25, y: cy, w: 50, fill: 'black' })
+    : k === 'icon' ? { id, type: 'icon', name: 'kettle', x: cx - 13, y: cy, s: 1, map: {} }
+    : k === 'rect' ? { id, type: 'rect', x: cx - 20, y: cy, w: 40, h: 20, fill: 'orange' }
+    : { id, type: 'box', x: cx - 15, y: cy, w: 30, h: 20, label: '표시 영역', stroke: 'black' };
+  S.els.push(el); setSel([id]); render(); inspector(); save();
+});
+
+/* ---------- inspector ---------- */
+const FONTS = { 'pt-k': 'Pretendard Black', 'pt-b': 'Pretendard Bold', 'pt-s': 'Pretendard SemiBold', 'pt-m': 'Pretendard Medium', 'pt-r': 'Pretendard Regular' };
+const WEIGHTS = [['pt-r', '레귤러'], ['pt-m', '미디엄'], ['pt-s', '세미볼드'], ['pt-b', '볼드'], ['pt-k', '블랙']];
+const weightBar = cur => `<label>굵기</label><div class="row wb">${WEIGHTS.map(([k, v]) => `<button class="btn alt${cur === k ? ' on' : ''}" data-wt="${k}" style="${cur === k ? 'background:#1f3a93;color:#fff' : ''}">${v}</button>`).join('')}</div>`;
+const NAMES = { vec: '올린 EPS', bg: '배경 면', chip: '팬톤 표기', text: '텍스트', logo: '로고', icon: '아이콘', rect: '사각형', flow: '뒷면 문안 영역', box: '표시 영역', barcode: '바코드', food: '식품용 마크', recycle: '분리배출 표시', image: '올린 파일' };
+// 공식 분리배출 표시 목록 (환경부 도안). 순서: 자주 쓰는 것부터
+const MATS = ['종이', '일반팩', '멸균팩', '유리', '무색페트', '무색페트-바이오', ...['PET', 'HDPE', 'LDPE', 'PP', 'PS', 'OTHER', '바이오PET', '바이오HDPE', '바이오LDPE', '바이오PP', '바이오PS'].flatMap(s => ['플라스틱-' + s]), ...['PET', 'HDPE', 'LDPE', 'PP', 'PS', 'OTHER', '바이오PET', '바이오HDPE', '바이오LDPE', '바이오PP', '바이오PS'].map(s => '비닐류-' + s), '캔류-철', '캔류-알미늄', '도포첩합'];
+const matLabel = k => k === '도포첩합' ? '도포·첩합 (재활용 어려움)' : k.replace('-', ' ');
+const matOpts = cur => MATS.map(m => `<option value="${m}"${cur === m ? ' selected' : ''}>${matLabel(m)}</option>`).join('');
+// 목록은 시작할 때 바로 채움 (저장된 작업을 불러오는 경우에도 비어 있지 않게)
+if (!$('cMat').options.length) $('cMat').innerHTML = matOpts(Engine.recKey(S.copy.material, S.copy.materialSub, BRAND) || '종이');
+function normMat(o, mk = 'material', sk = 'sub') { if (MATS.includes(o[mk])) return; const k = Engine.recKey(o[mk], o[sk], BRAND); if (k) { if (k !== o[mk] && k.includes('-')) o[sk] = ''; o[mk] = k; } }
+function sw(key, cur) { return `<div class="sw" data-k="${key}">${Object.entries(BRAND.colors).map(([n, c]) => `<button title="${n}" data-v="${n}" class="${cur === n ? 'on' : ''}" style="background:${c.hex}"></button>`).join('')}</div>`; }
+function num(k, v, lab, step) { return `<label>${lab}</label><input type="number" data-k="${k}" step="${step || 0.1}" value="${(+v || 0).toFixed(2)}">`; }
+const ALIGN = [['l', '왼쪽', 'M3 2v12M6 5h8M6 11h5'], ['ch', '가로 가운데', 'M8 2v12M4 5h8M5 11h6'], ['r', '오른쪽', 'M13 2v12M2 5h8M5 11h5'], ['t', '위', 'M2 3h12M5 6v8M11 6v5'], ['cv', '세로 가운데', 'M2 8h12M5 4v8M11 5v6'], ['b', '아래', 'M2 13h12M5 2v8M11 5v5']];
+function alignBar(multi) {
+  return `<label>${multi ? '선택한 요소끼리 정렬' : '면 기준 정렬'}</label><div class="abar">${ALIGN.map(([k, t, d]) => `<button data-al="${k}" title="${t} 정렬" aria-label="${t} 정렬"><svg viewBox="0 0 16 16"><path d="${d}"/></svg></button>`).join('')}` +
+    (multi ? `<button data-al="dh" title="가로 간격 균등" aria-label="가로 간격 균등"><svg viewBox="0 0 16 16"><path d="M2 3v10M14 3v10M6 6h4v4H6z"/></svg></button><button data-al="dv" title="세로 간격 균등" aria-label="세로 간격 균등"><svg viewBox="0 0 16 16"><path d="M3 2h10M3 14h10M6 6h4v4H6z"/></svg></button>` : '') + '</div>';
+}
+function panelOf(b) { const z = zoneFor(b, zones()); return z || panelRaw(b); }
+function panelRaw(b) {
+  const cx = b.x + b.w / 2, cy = b.y + b.h / 2, a = S.a;
+  for (const z of [a.lid, a.bottom]) if (z && cx >= z.x0 && cx <= z.x1 && cy >= z.y0 && cy <= z.y1) return { x0: z.x0, x1: z.x1, y0: z.y0, y1: z.y1 };
+  const c = a.cols.find(c => cx >= c.x0 && cx <= c.x1);
+  return c ? { x0: c.x0, x1: c.x1, y0: a.top, y1: a.bot } : { x0: a.bbox.x0, x1: a.bbox.x1, y0: a.top, y1: a.bot };
+}
+function doAlign(k) {
+  const els = selEls().filter(x => !x.lock); if (!els.length) return;
+  snap();
+  const bs = els.map(el => ({ el, b: Engine.elBox(el, BRAND) }));
+  let R;
+  if (els.length === 1) R = panelOf(bs[0].b);
+  else R = { x0: Math.min(...bs.map(o => o.b.x)), x1: Math.max(...bs.map(o => o.b.x + o.b.w)), y0: Math.min(...bs.map(o => o.b.y)), y1: Math.max(...bs.map(o => o.b.y + o.b.h)) };
+  const mv = (o, dx, dy) => { delete o.el.after; o.el.x += dx; o.el.y += dy; };
+  if (k === 'dh' || k === 'dv') {
+    const h = k === 'dh', s = bs.slice().sort((p, q) => h ? p.b.x - q.b.x : p.b.y - q.b.y);
+    const tot = s.reduce((t, o) => t + (h ? o.b.w : o.b.h), 0), span = h ? R.x1 - R.x0 : R.y1 - R.y0, gap = (span - tot) / (s.length - 1);
+    let pos = h ? R.x0 : R.y0;
+    for (const o of s) { if (h) mv(o, pos - o.b.x, 0); else mv(o, 0, pos - o.b.y); pos += (h ? o.b.w : o.b.h) + gap; }
+  } else for (const o of bs) {
+    const b = o.b;
+    if (k === 'l') mv(o, R.x0 - b.x, 0); if (k === 'r') mv(o, R.x1 - b.x - b.w, 0); if (k === 'ch') mv(o, (R.x0 + R.x1) / 2 - b.x - b.w / 2, 0);
+    if (k === 't') mv(o, 0, R.y0 - b.y); if (k === 'b') mv(o, 0, R.y1 - b.y - b.h); if (k === 'cv') mv(o, 0, (R.y0 + R.y1) / 2 - b.y - b.h / 2);
+  }
+  render(); inspector(); save();
+}
+function bindAlign(box) { box.querySelectorAll('[data-al]').forEach(b => b.onclick = () => doAlign(b.dataset.al)); }
+function inspector() {
+  const box = $('insp'), el = selEl();
+  if (S.sels.length > 1) {
+    const els = selEls(), mov = els.filter(x => !x.lock), G = mov.length ? boxOf(mov) : { w: 0, h: 0 };
+    const grouped = mov.length > 1 && mov.every(x => x.grp && x.grp === mov[0].grp);
+    box.innerHTML = `<h2 class="ih">${els.length}개 선택${grouped ? ' <span class="note">· 그룹</span>' : ''}</h2><p class="note">⇧+클릭으로 더하거나 빼요 · 빈 곳 끌기로 범위 선택 · 오른쪽 아래 점을 끌면 같이 커지고 작아져요.</p>`
+      + `<label>크기 조절</label><div class="row"><div><label>가로 mm</label><input type="number" id="gW" step="0.5" value="${G.w.toFixed(1)}"></div><div><label>세로 mm</label><input type="number" id="gH" step="0.5" value="${G.h.toFixed(1)}"></div></div>`
+      + `<div class="row" style="margin-top:6px"><button class="btn alt" data-sc="0.9">−10%</button><button class="btn alt" data-sc="0.95">−5%</button><button class="btn alt" data-sc="1.05">+5%</button><button class="btn alt" data-sc="1.1">+10%</button></div>`
+      + `<label class="chk"><input type="checkbox" id="scEach"${S.scEach ? ' checked' : ''}> 각자 제자리에서 크기 바꾸기 <span class="note">(끄면 배치를 유지한 채 묶음으로)</span></label>`
+      + alignBar(true) + `<label>색 (한꺼번에)</label>${sw('fill', '')}` + (els.some(x => x.type === 'text') ? weightBar('') : '')
+      + `<div class="row" style="margin-top:12px"><button class="btn alt" data-act="${grouped ? 'ungroup' : 'group'}">${grouped ? '그룹 풀기 ⇧⌘G' : '그룹 묶기 ⌘G'}</button><button class="btn alt" data-act="lock">잠그기</button></div>`
+      + `<div class="row" style="margin-top:6px"><button class="btn alt" data-act="dup">복제</button><button class="btn alt" data-act="del">삭제</button></div>`;
+    bindAlign(box);
+    box.querySelector('.sw').querySelectorAll('button').forEach(b => b.onclick = () => { snap(); for (const x of els) { if (['text', 'logo', 'rect', 'flow', 'recycle', 'vec', 'food'].includes(x.type) && !x.lock) x.fill = b.dataset.v; } render(); save(); });
+    const mode = () => (S.scEach ? 'each' : 'group');
+    $('scEach').onchange = e => { S.scEach = e.target.checked; };
+    box.querySelectorAll('[data-wt]').forEach(b => b.onclick = () => { snap(); for (const x of mov) if (x.type === 'text') x.font = b.dataset.wt; render(); inspector(); save(); });
+    box.querySelectorAll('[data-sc]').forEach(b => b.onclick = () => { snap(); blkOf(mov); scaleSet(mov, +b.dataset.sc, mode(), 'c'); render(); inspector(); save(); });
+    const setWH = (v, k) => { if (!(v > 0)) return; snap(); scaleSet(mov, v / (k === 'w' ? G.w : G.h), mode(), 'tl'); render(); inspector(); save(); };
+    $('gW').onchange = e => setWH(parseFloat(e.target.value), 'w'); $('gH').onchange = e => setWH(parseFloat(e.target.value), 'h');
+    const act = { dup, del, group, ungroup, lock: () => { snap(); for (const x of mov) { x.lock = true; x.ulock = true; } setSel([]); render(); inspector(); save(); toast('잠갔어요. 잠긴 요소를 누르면 풀 수 있어요'); } };
+    box.querySelectorAll('[data-act]').forEach(b => b.onclick = () => act[b.dataset.act]());
+    return;
+  }
+  if (!el) { box.innerHTML = '<p class="note">요소를 누르면 여기서 고칠 수 있어요.<br>· Shift(⇧)+클릭: 여러 개 선택 · 빈 곳 끌기: 범위 선택 · ⌘A: 전체 선택<br>· 화면 이동: 스페이스바+끌기 또는 오른쪽 버튼 끌기 · 휠: 확대/축소<br>· 방향키 0.5mm(⇧ 5mm) · Delete 삭제 · ⌘D 복제 · ⌘C/⌘V 복사·붙여넣기 · 글자 더블클릭 = 그 자리에서 고치기 · ⌘B 굵게 · ⌘G 그룹(⌥클릭으로 하나만) · ⌘Z 되돌리기<br>· 끌 때 면 가장자리·가운데와 다른 요소에 자석처럼 붙어요 (⌥를 누르면 끔)</p>'; return; }
+  const kind = el.role === 'bg' ? 'bg' : el.role === 'chip' ? 'chip' : el.type;
+  let h = `<h2 class="ih">${NAMES[kind]}${el.bind ? ' <span class="note">· 문안 연결됨</span>' : ''}</h2>`;
+  if (el.type === 'text') h += `<label>내용</label><textarea data-k="text">${esc(el.text)}</textarea><label>글꼴</label><select data-k="font">${Object.entries(FONTS).map(([k, v]) => `<option value="${k}"${el.font === k ? ' selected' : ''}>${v}</option>`).join('')}</select>` + weightBar(el.font) + num('sizePt', el.size / 25.4 * 72, '크기 (pt)', 0.5) + `<label>정렬</label><select data-k="align">${[['left', '왼쪽'], ['center', '가운데'], ['right', '오른쪽']].map(([k, v]) => `<option value="${k}"${(el.align || 'left') === k ? ' selected' : ''}>${v}</option>`).join('')}</select>` + num('track', el.track || 0, '자간 (1/1000em · 음수 = 좁게)', 5) + num('w', el.w || 0, '줄바꿈 너비 mm (0 = 안 바꿈)');
+  if (el.type === 'flow') h += `<label>문안 <span class="note">## 제목 · 1. 항목 · [키] 값</span></label><textarea data-k="text" style="min-height:220px">${esc(el.text)}</textarea><label class="chk"><input type="checkbox" data-k="auto"${el.auto ? ' checked' : ''}> 영역에 맞게 글자 크기 자동</label>` + num('sizePt', (el.size || 0) / 25.4 * 72, `크기 (pt) · 자동일 땐 ${el.floor != null ? (Math.round(el.floor * 72 / 25.4 * 10) / 10) : 6}pt까지만 줄어요 · 직접 넣으면 더 작게도 돼요` + (el.more && el.more.length ? ' · 넘치면 왼쪽 옆면으로 이어져요' : ''), 0.5) + num('track', el.track || 0, '자간 (1/1000em · 음수 = 좁게)', 5) + num('cols', el.cols || 1, '단 수', 1) + num('w', el.w, '너비 mm') + num('h', el.h, '높이 mm') + (el._overflow ? '<div class="warn">문안이 영역을 넘쳐요. 영역을 키우거나 단 수를 바꿔 주세요.</div>' : '');
+  if (el.type === 'logo') h += num('w', el.w, '로고 너비 mm');
+  if (el.type === 'icon') h += `<label>아이콘</label><div class="icgrid">${Object.keys(BRAND.icons).map(n => `<button data-icon="${n}" class="${el.name === n ? 'on' : ''}" title="${n}">${iconSvg(n)}</button>`).join('')}</div>` + num('s', el.s, '크기 배율') + `<label>네이비 부분 색</label>${sw('map.navy', (el.map || {}).navy || 'navy')}<label>오렌지 부분 색</label>${sw('map.orange', (el.map || {}).orange || 'orange')}`;
+  if (el.type === 'barcode') h += `<label>바코드 번호 (EAN-13)</label><input type="text" data-k="code" value="${esc(el.code || '')}" inputmode="numeric">` + num('scale', el.scale || 1, '배율 (0.8~2.0, 1.0 = 37.3×25.9mm)', 0.05) + '<p class="note">인쇄소·유통사 기준 배율을 확인해 주세요. 바코드 파일이 따로 있으면 왼쪽 ‘바코드 파일 올리기’로 바꿀 수 있어요.</p>';
+  if (el.type === 'recycle') h += `<label>재질</label><select data-k="material">${matOpts(Engine.recKey(el.material, '', BRAND) || el.material)}</select><label>세부 표기 (도안 아래, 쉼표로 줄바꿈 예: PP,PE)</label><input type="text" data-k="sub" value="${esc(el.sub || '')}"><label>세부 표기 글자 크기 pt (비우면 자동 ${(el.w * 0.15 * 72 / 25.4).toFixed(1)}pt)</label><input type="number" data-k="subPt" step="0.5" min="0" value="${el.subPt > 0 ? el.subPt : ''}" placeholder="자동">` + num('w', el.w, '크기 mm') + `<label>색</label>${sw('fill', el.fill || 'black')}<p class="note">환경부 공식 분리배출 표시 도안이에요. 기본 검정 K100%로 찍혀요.</p>`;
+  if (el.type === 'vec') h += num('w', el.w, '너비 mm') + `<p class="note">${esc(el.label || '')} EPS · 벡터로 들어가요.</p>`;
+  if (el.type === 'image') h += num('w', el.w, '너비 mm') + `<p class="note">${esc(el.label || '')} 파일 · 비율은 유지돼요. PDF·AI 파일은 인쇄용 PDF에 벡터 그대로 들어가요.</p>`;
+  if (el.type === 'rect' || el.type === 'box') h += num('w', el.w, '너비 mm') + num('h', el.h, '높이 mm');
+  if (el.type === 'box') h += `<label>표시 이름</label><input type="text" data-k="label" value="${esc(el.label || '')}">`;
+  if (['text', 'logo', 'rect', 'flow'].includes(el.type)) h += `<label>색</label>${sw('fill', el.fill)}`;
+  if (!el.lock) h += num('x', el.x, 'X 위치 mm') + num('y', el.y, 'Y 위치 mm');
+  if (['text', 'logo', 'icon'].includes(el.type)) h += `<label>회전</label><select data-k="rot">${[0, 90, 180, 270].map(r => `<option value="${r}"${(el.rot || 0) === r ? ' selected' : ''}>${r}°</option>`).join('')}</select>`;
+  if (!el.lock) { const b = Engine.elBox(el, BRAND); h += `<div class="row"><div><label>가로 mm</label><input type="number" id="sW" step="0.5" value="${b.w.toFixed(1)}"></div><div><label>세로 mm</label><input type="number" id="sH" step="0.5" value="${b.h.toFixed(1)}"></div></div><div class="row" style="margin-top:6px"><button class="btn alt" data-sc="0.9">−10%</button><button class="btn alt" data-sc="0.95">−5%</button><button class="btn alt" data-sc="1.05">+5%</button><button class="btn alt" data-sc="1.1">+10%</button></div>`; }
+  if (!el.lock) h += alignBar(false);
+  h += `<div class="row" style="margin-top:12px"><button class="btn alt" data-act="front">맨 앞으로</button><button class="btn alt" data-act="back">맨 뒤로</button></div><div class="row" style="margin-top:6px">${el.lock ? '' : '<button class="btn alt" data-act="dup">복제</button><button class="btn alt" data-act="del">삭제</button>'}</div>`
+    + `<div class="row" style="margin-top:6px">${el.ulock ? '<button class="btn alt" data-act="unlock">잠금 풀기</button>' : el.lock ? '' : '<button class="btn alt" data-act="lock">잠그기</button>'}${el.lock && !el.ulock ? '' : '<button class="btn alt" data-act="hide">숨기기</button>'}${el.grp ? '<button class="btn alt" data-act="ungroup">그룹 풀기</button>' : ''}</div>`;
+  box.innerHTML = h;
+  box.querySelectorAll('[data-k]').forEach(inp => {
+    if (inp.classList.contains('sw')) { inp.querySelectorAll('button').forEach(b => b.onclick = () => { snap(); setK(el, inp.dataset.k, b.dataset.v); render(); inspector(); save(); }); return; }
+    const ev = inp.tagName === 'TEXTAREA' || inp.type === 'text' ? 'input' : 'change';
+    inp.addEventListener('focus', () => snap(), { once: true });
+    inp.addEventListener(ev, () => {
+      const k = inp.dataset.k; let v = inp.type === 'checkbox' ? inp.checked : inp.type === 'number' || k === 'rot' ? parseFloat(inp.value) || 0 : inp.value;
+      if (k === 'sizePt') { if (el.type === 'flow') el.auto = false; if (v < 1) v = 1; /* 직접 넣은 크기는 그대로(최소 1pt). 자동 맞춤일 때만 최소 크기를 지킴 */ setK(el, 'size', v * 25.4 / 72); render(); save(); if (ev === 'change') inspector(); return; }
+      if (k === 'text' && el.bind) delete el.bind;
+      if (k === 'w' && el.type === 'text' && !v) v = undefined;
+      if (k === 'w' && (el.type === 'image' || el.type === 'vec')) el.h = v * (el.h / el.w);
+      if (k === 'code') { S.copy.barcode = v; $('cBar').value = v; barState(); }
+      setK(el, k, v); render(); save();
+      if (inp.type !== 'textarea' && ev === 'change') inspector();
+    });
+  });
+  bindAlign(box);
+  box.querySelectorAll('[data-wt]').forEach(b => b.onclick = () => { snap(); el.font = b.dataset.wt; render(); inspector(); save(); });
+  box.querySelectorAll('[data-sc]').forEach(b => b.onclick = () => { snap(); blkOf([el]); scaleSet([el], +b.dataset.sc, 'each'); render(); inspector(); save(); });
+  for (const [id, k] of [['sW', 'w'], ['sH', 'h']]) { const inp = $(id); if (inp) inp.onchange = () => { const v = parseFloat(inp.value), b = Engine.elBox(el, BRAND); if (v > 0) { snap(); scaleSet([el], v / (k === 'w' ? b.w : b.h), 'group', 'tl'); render(); inspector(); save(); } }; }
+  box.querySelectorAll('[data-icon]').forEach(b => b.onclick = () => { snap(); el.name = b.dataset.icon; render(); inspector(); save(); });
+  box.querySelectorAll('[data-act]').forEach(b => b.onclick = () => {
+    const a = b.dataset.act;
+    if (a === 'dup') return dup(); if (a === 'del') return del(); if (a === 'ungroup') return ungroup();
+    if (a === 'lock') { snap(); el.lock = true; el.ulock = true; render(); inspector(); save(); return; }
+    if (a === 'unlock') { snap(); delete el.lock; delete el.ulock; render(); inspector(); save(); return; }
+    if (a === 'hide') { snap(); el.hidden = true; setSel([]); render(); inspector(); save(); toast('숨겼어요. 툴바의 ‘숨긴 요소 보이기’로 다시 보여요'); return; }
+    snap(); const i = S.els.indexOf(el); S.els.splice(i, 1);
+    if (a === 'front') S.els.push(el); else { const k = S.els.findIndex(e => !e.lock); S.els.splice(Math.max(0, k), 0, el); }
+    render(); save();
+  });
+}
+function setK(el, k, v) { if (k.startsWith('map.')) { el.map = el.map || {}; el.map[k.slice(4)] = v; } else if (v === undefined) delete el[k]; else el[k] = v; }
+function iconSvg(n) { return `<svg viewBox="-2 -28 30 30">${BRAND.icons[n].map(p => `<path d="${p.d}" fill="${BRAND.colors[p.c].hex}"${p.eo ? ' fill-rule="evenodd"' : ''}/>`).join('')}</svg>`; }
+
+/* ---------- export ---------- */
+async function download(filename, data, type) {
+  if (IN_CLAUDE) {
+    const d = await cuse('downloads');
+    if (d) { try { await d.save({ filename, data: data instanceof Blob ? data : new Blob([data], { type }) }); toast('저장했어요: ' + filename); } catch (e) { if (e.code !== 'declined') toast('저장하지 못했어요: ' + (e.message || e.code)); } return; }
+  }
+  const url = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type }));
+  const a = document.createElement('a'); a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000); toast('저장했어요: ' + filename);
+}
+// 파일 이름: [날짜]_[브랜드]_[제품명]_[종류]  예) 261222_아케이바이_욕실코너선반_인쇄.pdf
+const fileName = kind => {
+  const d = new Date(), ds = String(d.getFullYear()).slice(2) + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
+  const nm = String(S.copy.nameKo || '제품명').replace(BRAND.nameKo || '아케이바이', '').replace(/[^\w가-힣.-]/g, '') || '제품명';
+  return `${ds}_${BRAND.nameKo || '아케이바이'}_${nm}_${kind}`;
+};
+const baseName = () => fileName('단상자');
+// 글자 그대로 내보낼 때 쓰는 Pretendard TTF (OTF와 글자 모양·폭이 같음). 같은 폴더 → 없으면 jsDelivr
+const TTF = { 'pt-r': 'Pretendard-Regular.ttf', 'pt-m': 'Pretendard-Medium.ttf', 'pt-s': 'Pretendard-SemiBold.ttf', 'pt-b': 'Pretendard-Bold.ttf', 'pt-k': 'Pretendard-Black.ttf' };
+let TTF_CACHE = null;
+async function liveFonts() {
+  if (TTF_CACHE) return TTF_CACHE;
+  const get = async f => {
+    for (const u of ['fonts/' + f, 'https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/public/static/alternative/' + f]) {
+      try { const r = await fetch(u); if (r.ok) return new Uint8Array(await r.arrayBuffer()); } catch (e) { }
+    }
+    throw new Error('font ' + f);
+  };
+  const out = {}; await Promise.all(Object.entries(TTF).map(async ([k, f]) => { out[k] = await get(f); }));
+  return (TTF_CACHE = out);
+}
+// ---------- 인쇄 전 검수 ----------
+const PT = 25.4 / 72;
+function preflight() {
+  const out = [], add = (lv, msg, els, fix) => out.push({ lv, msg, ids: (els || []).map(e => e.id), fix });
+  if (!S.g) return [{ lv: 'err', msg: '칼선 PDF를 아직 넣지 않았어요', ids: [] }];
+  const a = S.a, Z = zones(), vis = S.els.filter(e => !e.hidden);
+  const roles = a.cols.map(c => c.role);
+  if (!roles.includes('front') || !roles.includes('back')) add('err', '앞면·뒷면을 칼선에서 찾지 못했어요. 왼쪽 1단계에서 면 역할을 골라 주세요');
+  // 문안
+  const c = S.copy || {};
+  if (!(c.nameKo || '').trim()) add('err', '한글 제품명이 비어 있어요');
+  if (!(c.nameEn || '').trim()) add('warn', '영문 제품명이 비어 있어요');
+  if (!(c.qty || '').trim() && BRAND.template !== 'simpleef') add('warn', '개입수가 비어 있어요');
+  const fl = vis.filter(e => e.type === 'flow');
+  if (!fl.length || !fl.some(e => (e.text || '').trim())) add('err', '뒷면 문안이 비어 있어요');
+  for (const e of fl) {
+    Engine.fitFlow(e); if (!e._overflow) continue;
+    // 몇 pt면 다 들어가는지 알려줌 (직접 줄이면 최소 크기 아래로도 돼요)
+    const t = { ...e, auto: true, minSize: 2 * PT, floor: 2 * PT, maxSize: e.size }; t._overflow = !!Engine.fitFlow(t).overflow;
+    add('err', '뒷면 문안이 칸을 넘쳐요' + (t._overflow ? ' · 문안을 줄이거나 칸을 키워 주세요' : ` · ${(t.size / PT).toFixed(1)}pt로 줄이면 다 들어가요`), [e],
+      t._overflow ? null : { label: `${(t.size / PT).toFixed(1)}pt로 맞추기`, run: () => { e.auto = false; e.size = t.size; } });
+  }
+  // 문안끼리 맞는지: 앞면 제품명·개입수 ↔ 뒷면 [제품명]·[구성]
+  const backTxt = fl.map(e => e.text || '').join('\n'), norm = s => Engine.stripBrand(String(s || '')).replace(/[\s·.,()\[\]-]/g, '').toLowerCase();
+  const field = k => { const m = backTxt.match(new RegExp('\\[\\s*' + k + '\\s*\\]\\s*([^\\n]+)')); return m ? m[1].trim() : null; };
+  const bName = field('제품명');
+  if (bName && c.nameKo && !norm(bName).includes(norm(c.nameKo)) && !norm(c.nameKo).includes(norm(bName))) add('warn', `뒷면 [제품명] ‘${bName}’이 앞면 제품명 ‘${c.nameKo}’과 달라요`, fl);
+  const num = s => { const m = String(s || '').match(/(\d+)\s*(개|매|입|ea|pcs|p\b|세트|롤|장)/i); return m ? +m[1] : null; };
+  const bQty = field('구성'), qf = num(c.qty), qb = num(bQty);
+  if (qf != null && qb != null && qf !== qb) add('warn', `개입수가 앞면(${c.qty})과 뒷면 [구성](${bQty})에서 달라요`, fl);
+  if (backTxt.trim()) {
+    const need = [['제조국', /제조국|원산지/], ['제조원·수입원·판매원', /제조원|제조사|수입원|판매원|수입·판매원|수입판매원/], ['소비자상담', /소비자\s*상담|고객\s*센터|상담실/]];
+    const allTxt = backTxt + '\n' + S.els.filter(e => e.role === 'cs' && !e.hidden).map(e => e.text || '').join('\n');
+    const miss = need.filter(([, re]) => !re.test(allTxt)).map(([n]) => n);
+    if (miss.length) add('warn', `보통 들어가는 표시 항목이 안 보여요: ${miss.join(', ')}`, fl);
+  }
+  // 바코드
+  const bars = vis.filter(e => e.role === 'barcode');
+  if (!bars.length) add('err', '바코드가 없어요');
+  for (const e of bars) {
+    if (e.type === 'barcode') {
+      if (!Engine.ean13(e.code)) add('err', '바코드 번호가 비었거나 체크 숫자가 틀렸어요', [e]);
+      else if ((e.scale || 1) < 0.8 - 1e-6) add('err', `바코드가 너무 작아요 (${Math.round((e.scale || 1) * 100)}%, 최소 80%)`, [e]);
+      if ((e.hk || 1) < 1) add('warn', `바코드 막대 높이를 ${Math.round(e.hk * 100)}%로 줄였어요. 스캔이 잘 되는지 인쇄 교정 때 확인해 주세요`, [e]);
+    } else if (e.w < 37.29 * 0.8 - 0.05) add('warn', `올린 바코드 파일 폭이 ${e.w.toFixed(1)}mm예요 (EAN-13 최소 29.8mm)`, [e]);
+  }
+  // 분리배출
+  const rec = vis.filter(e => e.role === 'recycle');
+  if (!rec.length) add('warn', '분리배출 표시가 없어요');
+  else if (rec.some(e => e.type === 'recycle' && !Engine.recKey(e.material, e.sub, BRAND))) add('warn', '분리배출 재질을 공식 목록에서 골라 주세요', rec.filter(e => e.type === 'recycle'));
+  // 팬톤
+  if (!vis.some(e => e.role === 'chip')) add('err', `팬톤 표기(${spotKeys().map(k => BRAND.colors[k].spot.replace(/^PANTONE\s*/, '').replace(/\s+/g, '')).join('·')})가 없어요`);
+  // 안전 영역
+  const outside = [];
+  for (const e of vis) { if (freeEl(e) && !e.lock) continue; if (e.role === 'bg' || e.role === 'chip' || e.layer === 'info') continue; const b = Engine.elBox(e, BRAND), z = zoneFor(b, Z); if (z && (b.x < z.x0 - 0.05 || b.y < z.y0 - 0.05 || b.x + b.w > z.x1 + 0.05 || b.y + b.h > z.y1 + 0.05)) outside.push(e); }
+  if (outside.length) add('warn', `안전 영역 밖에 걸친 요소가 ${outside.length}개 있어요`, outside);
+  // 글자 크기
+  const tiny = vis.filter(e => e.type === 'text' && !e.role && e.size < 7 * PT - 1e-6);
+  if (tiny.length) add(Engine.safe(a, BRAND).k < 0.8 ? 'info' : 'warn', `7pt보다 작은 제목 글자가 ${tiny.length}개 있어요 (가장 작은 것 ${(Math.min(...tiny.map(e => e.size)) / PT).toFixed(1)}pt)`, tiny);
+  for (const e of fl) if (e.size < 6 * PT - 1e-6) add('warn', `뒷면 문안이 ${(e.size / PT).toFixed(1)}pt예요 (작은 상자용)`, [e]);
+  // 겹침: 글자끼리, 글자와 아이콘
+  const T = vis.filter(e => e.type === 'text' || e.type === 'flow'), G = vis.filter(e => ['icon', 'barcode', 'recycle', 'vec', 'image', 'logo', 'food'].includes(e.type) && !freeEl(e));
+  const hit = (p, q) => p.x < q.x + q.w - 0.2 && q.x < p.x + p.w - 0.2 && p.y < q.y + q.h - 0.2 && q.y < p.y + p.h - 0.2;
+  const ov = new Set();
+  for (const t of T) { const p = Engine.elBox(t, BRAND); for (const g of [...G, ...T]) { if (g === t || (g.after === t.id || t.after === g.id)) continue; if (hit(p, Engine.elBox(g, BRAND))) { ov.add(t); ov.add(g); } } }
+  if (ov.size) add('warn', '글자가 다른 요소와 겹쳐 있어요', [...ov]);
+  if (!S.glueBlank && vis.some(e => e.role === 'bg' && e.panel === 'glue')) add('info', '풀칠 자리에 바탕색이 들어가 있어요. 접착이 약해질 수 있어 보통 비워요 (3단계 ‘풀칠 자리 비우기’)');
+  if (S.op === false && vis.some(e => !e.hidden && ['text', 'flow', 'barcode', 'recycle'].includes(e.type) && (e.fill === 'black' || e.type === 'barcode'))) add('info', '검정 오버프린트가 꺼져 있어요. 작은 검정 글자·바코드는 판이 어긋나면 흰 테두리가 생길 수 있어요');
+  const hid = S.els.filter(e => e.hidden).length; if (hid) add('info', `숨긴 요소가 ${hid}개 있어요 (저장할 때 빠져요)`);
+  if (!out.some(i => i.lv !== 'info')) out.unshift({ lv: 'ok', msg: '문제 없어요. 바로 저장해도 돼요', ids: [] });
+  return out;
+}
+function openPF() {
+  const list = preflight(), box = $('pfList'), ic = { err: '●', warn: '▲', info: 'i', ok: '✓' };
+  box.innerHTML = list.map((i, k) => `<div class="pfrow"><button class="pfi ${i.lv}" data-k="${k}"${i.ids.length ? '' : ' disabled'}><span>${ic[i.lv]}</span>${esc(i.msg)}</button>${i.fix ? `<button class="pffix" data-f="${k}">${esc(i.fix.label)}</button>` : ''}</div>`).join('');
+  box.querySelectorAll('.pffix').forEach(b => b.onclick = () => { snap(); list[+b.dataset.f].fix.run(); render(); inspector(); save(); toast('맞췄어요 (되돌리기: ↶)'); openPF(); });
+  box.querySelectorAll('.pfi').forEach(b => b.onclick = () => { const i = list[+b.dataset.k]; if (i.ids.length) { setSel(i.ids.filter(id => S.els.some(e => e.id === id && !e.lock))); drawSel(); inspector(); } });
+  $('pf').classList.add('on'); updPFBadge(list);
+}
+function updPFBadge(list) { list = list || preflight(); const n = list.filter(i => i.lv === 'err').length, w = list.filter(i => i.lv === 'warn').length; const b = $('bPF'); if (b) { b.textContent = n ? `검수 · 문제 ${n}` : w ? `검수 · 확인 ${w}` : '검수 ✓'; b.className = n ? 'pfbad' : w ? 'pfwarn' : 'pfok'; } }
+// 인쇄 정보 레이어: 칼선 바깥 모서리 재단 표시 + 작업 정보 한 줄
+function printMarks() {
+  const a = S.a, b = a.bbox, bl = 3, off = 3, len = 6, t = 0.1, M = [];
+  const x0 = b.x0 - bl, y0 = b.y0 - bl, x1 = b.x1 + bl, y1 = b.y1 + bl, R = (x, y, w, h) => M.push({ id: 'pm' + M.length, type: 'rect', layer: 'print', x, y, w, h, fill: 'black' });
+  for (const [cx, sx] of [[x0, -1], [x1, 1]]) for (const [cy, sy] of [[y0, -1], [y1, 1]]) {
+    R(sx < 0 ? cx - off - len : cx + off, cy - t / 2, len, t);   // 가로 표시
+    R(cx - t / 2, sy < 0 ? cy - off - len : cy + off, t, len);   // 세로 표시
+  }
+  const d = new Date(), ds = `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
+  const size = `${a.W.toFixed(0)}×${a.D.toFixed(0)}×${a.H.toFixed(0)}mm`;
+  const info = `${BRAND.nameEn || 'AKEIBY'} · ${S.copy.nameKo || '(제품명)'} · 단상자 ${size} · 별색 ${spotKeys().map(k => BRAND.colors[k].spot).join(', ')} · 바코드 ${S.copy.barcode || '-'} · v${S.rev || 1} · ${ds}`;
+  const ty = y1 + off + 5 <= S.g.pageH - 2 ? y1 + off + 3 : Math.max(2, y0 - off - 6);
+  M.push({ id: 'pminfo', type: 'text', layer: 'print', x: x0, y: ty, size: 6 * PT, font: 'pt-m', fill: 'black', text: info });
+  return M;
+}
+async function exportFile(ext) {
+  if (!S.g) return;
+  formToCopy();
+  // 인쇄 전 검수: 꼭 고쳐야 할 문제가 있을 때만 한 번 묻기
+  const errs = preflight().filter(i => i.lv === 'err');
+  if (errs.length && !(await ask(`검수에서 고쳐야 할 문제가 ${errs.length}개 있어요.\n· ${errs.map(i => i.msg).join('\n· ')}\n그래도 저장할까요?`))) { openPF(); return; }
+  try {
+    S.rev = (S.rev || 0) + 1;   // 저장할 때마다 수정 차수 +1
+    const els = S.els.map(e => e.type === 'image' ? { ...e, bytes: unb64(e.b64) } : e).filter(e => !(S.glueBlank && e.role === 'bg' && e.panel === 'glue')).concat(S.marks !== false ? printMarks() : []);
+    // .ai = 글자 그대로(일러스트레이터에서 수정 가능, 폰트 포함) · 인쇄용 PDF = 글자 윤곽선
+    let live = null;
+    if (ext === 'ai' && S.live !== false) {
+      toast('글자 수정 가능한 .ai 만드는 중… (처음엔 폰트를 받느라 조금 걸려요)', 20000);
+      try { live = { liveText: true, fontBytes: await liveFonts(), fontkit: window.fontkit }; if (!live.fontkit) throw new Error('fontkit'); }
+      catch (er) { live = null; toast('폰트를 받지 못해 글자를 윤곽선으로 저장해요', 5000); }
+    } else toast('PDF 만드는 중…', 10000);
+    const pdf = await Engine.exportPDF(PDFLib, { pageW: S.g.pageW, pageH: S.g.pageH, dielineBytes: S.file.bytes.slice(), elements: els, brand: BRAND, spot: S.spot, overprintBlack: S.op !== false, ...(live || {}) });
+    download(fileName('인쇄') + '.' + ext, pdf, ext === 'ai' ? 'application/postscript' : 'application/pdf');
+    toast(`저장했어요 (수정 차수 v${S.rev})`, 2500); save();
+  } catch (e) { toast('PDF를 만들지 못했어요: ' + e.message, 6000); }
+}
+$('bPdf').onclick = () => exportFile('pdf');
+$('bAi').onclick = () => exportFile('ai');
+// 아트워크만 그림으로 (칼선 제외) — 3D 미리보기에 씀
+async function rasterArt(k) {
+  const b = S.a.bbox, m = 4, W = Math.round((b.x1 - b.x0 + 2 * m) * k), H = Math.round((b.y1 - b.y0 + 2 * m) * k);
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, W, H);
+  x.setTransform(k, 0, 0, k, -(b.x0 - m) * k, -(b.y0 - m) * k);
+  for (const el of S.els) {
+    if (el.hidden || el.role === 'chip') continue;
+    if (el.type === 'image') { const im = await new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = el.preview; }); if (im) x.drawImage(im, el.x, el.y, el.w, el.h); continue; }
+    if (el.clip) { x.save(); x.beginPath(); x.rect(el.clip.x, el.clip.y, el.clip.w, el.clip.h); x.clip(); }
+    for (const p of primsOf(el)) if (p.fill && p.cmds.length) { x.fillStyle = viewHex(p.fill); x.fill(new Path2D(Engine.toD(p.cmds)), p.eo ? 'evenodd' : 'nonzero'); }
+    if (el.clip) x.restore();
+  }
+  return { c, ox: b.x0 - m, oy: b.y0 - m, k };
+}
+// ---------- 3D 미리보기: 접힌 상자를 직교 투영으로 그림 (면마다 아핀 변환이라 정확함) ----------
+const V3 = { yaw: -32, pitch: 18, bg: 0, tex: null };
+const V3BG = [['#efb08f', '#f6d2bc'], ['#e9e9ec', '#ffffff'], ['#2a2f45', '#4b5170']];
+async function open3D() {
+  if (!S.g || !S.els.length) return toast('칼선을 넣고 자동 배치를 먼저 해 주세요');
+  toast('3D 미리보기 준비 중…', 2000);
+  const bb = S.a.bbox, R = await rasterArt(Math.min(14, 6000 / Math.max(bb.x1 - bb.x0, bb.y1 - bb.y0))), a = S.a, col = r => a.cols.find(c => c.role === r);
+  const crop = (x0, y0, x1, y1) => { const cv2 = document.createElement('canvas'); cv2.width = Math.max(2, Math.round((x1 - x0) * R.k)); cv2.height = Math.max(2, Math.round((y1 - y0) * R.k)); cv2.getContext('2d').drawImage(R.c, (x0 - R.ox) * R.k, (y0 - R.oy) * R.k, (x1 - x0) * R.k, (y1 - y0) * R.k, 0, 0, cv2.width, cv2.height); return cv2; };
+  const F = col('front'), K = col('back'), Lc = col('left'), Rc = col('right');
+  if (!F || !K || !Lc || !Rc) return toast('앞면·뒷면·양 옆면이 모두 있어야 3D로 볼 수 있어요');
+  const W = F.x1 - F.x0, D = Rc.x1 - Rc.x0, H = a.H;
+  const tex = { front: crop(F.x0, a.top, F.x1, a.bot), back: crop(K.x0, a.top, K.x1, a.bot), left: crop(Lc.x0, a.top, Lc.x1, a.bot), right: crop(Rc.x0, a.top, Rc.x1, a.bot) };
+  if (a.lid) tex.top = crop(a.lid.x0, a.top - D, a.lid.x1, a.top);
+  if (a.bottom) tex.bottom = crop(a.bottom.x0, a.bot, a.bottom.x1, a.bot + D);
+  // 택배 상자형(앞뒤 날개가 가운데서 만남): 앞·뒤 날개 그림을 이어 붙여 윗면·아랫면을 만듦
+  const flaps = (top) => {
+    const h = Math.min(D / 2, top ? a.top - a.bbox.y0 : a.bbox.y1 - a.bot); if (h < 3) return null;
+    const c = document.createElement('canvas'), pw = Math.round(W * R.k), ph = Math.round(D * R.k); c.width = pw; c.height = ph; const g = c.getContext('2d');
+    const fr = top ? crop(F.x0, a.top - h, F.x1, a.top) : crop(F.x0, a.bot, F.x1, a.bot + h);
+    const bk = top ? crop(K.x0, a.top - h, K.x1, a.top) : crop(K.x0, a.bot, K.x1, a.bot + h);
+    g.fillStyle = viewHex(BRAND.primary || 'navy'); g.fillRect(0, 0, pw, ph);
+    const hh = Math.round(h * R.k);
+    if (top) { g.drawImage(fr, 0, ph - hh, pw, hh); g.save(); g.translate(pw, hh); g.rotate(Math.PI); g.drawImage(bk, 0, 0, pw, hh); g.restore(); }
+    else { g.drawImage(fr, 0, 0, pw, hh); g.save(); g.translate(pw, ph); g.rotate(Math.PI); g.drawImage(bk, 0, 0, pw, hh); g.restore(); }
+    return c;
+  };
+  if (!a.lid) { tex.top = flaps(true); V3.lidOn0 = 'front'; }
+  if (!a.bottom) { tex.bottom = flaps(false); }
+  V3.tex = tex; V3.dim = { W, D, H }; V3.lidOn = (a.lid && a.lid.on) || 'front'; V3.botOn = (a.bottom && a.bottom.on) || 'front';
+  $('v3d').classList.add('on'); draw3D();
+}
+function faces3D() {
+  const { W, D, H } = V3.dim, w = W / 2, d = D / 2, h = H / 2;
+  const f = [
+    ['front', [-w, h, d], [w, h, d], [-w, -h, d]], ['right', [w, h, d], [w, h, -d], [w, -h, d]],
+    ['back', [w, h, -d], [-w, h, -d], [w, -h, -d]], ['left', [-w, h, -d], [-w, h, d], [-w, -h, -d]]];
+  const TOP = { front: [[-w, h, -d], [w, h, -d], [-w, h, d]], back: [[w, h, d], [-w, h, d], [w, h, -d]], right: [[-w, h, d], [-w, h, -d], [w, h, d]], left: [[w, h, -d], [w, h, d], [-w, h, -d]] };
+  const BOT = { front: [[-w, -h, d], [w, -h, d], [-w, -h, -d]], back: [[w, -h, -d], [-w, -h, -d], [w, -h, d]], right: [[w, -h, d], [w, -h, -d], [-w, -h, d]], left: [[-w, -h, -d], [-w, -h, d], [w, -h, -d]] };
+  f.push(['top', ...(TOP[V3.lidOn] || TOP.front)]); f.push(['bottom', ...(BOT[V3.botOn] || BOT.front)]);
+  return f;
+}
+// 상자 하나 그리기: yaw/pitch 각도, (cx, cy) 중심, sc = 1mm당 픽셀
+function renderBox(x, { yaw, pitch, cx, cy, sc, shadow = true }) {
+  const { W, D, H } = V3.dim;
+  const cy_ = Math.cos(yaw * Math.PI / 180), sy = Math.sin(yaw * Math.PI / 180), cp = Math.cos(pitch * Math.PI / 180), sp = Math.sin(pitch * Math.PI / 180);
+  const rot = ([X, Y, Z]) => { const x1 = X * cy_ + Z * sy, z1 = -X * sy + Z * cy_; return [x1, Y * cp - z1 * sp, Y * sp + z1 * cp]; };
+  const P = v => { const r = rot(v); return [cx + r[0] * sc, cy - r[1] * sc]; };
+  if (shadow) {
+    // 바닥 네 모서리의 화면 위치로 부드러운 그림자
+    const base = [[-W / 2, -H / 2, -D / 2], [W / 2, -H / 2, -D / 2], [W / 2, -H / 2, D / 2], [-W / 2, -H / 2, D / 2]].map(P);
+    const mx = base.reduce((s, p) => s + p[0], 0) / 4, my = Math.max(...base.map(p => p[1])), rx = (Math.max(...base.map(p => p[0])) - Math.min(...base.map(p => p[0]))) * 0.62;
+    x.save(); x.translate(mx, my); x.scale(1, 0.18);
+    const g = x.createRadialGradient(0, 0, 2, 0, 0, rx); g.addColorStop(0, 'rgba(40,20,10,.34)'); g.addColorStop(1, 'rgba(40,20,10,0)');
+    x.fillStyle = g; x.beginPath(); x.arc(0, 0, rx, 0, 7); x.fill(); x.restore();
+  }
+  const SHADE = { top: 0, front: 0.02, left: 0.08, back: 0.12, right: 0.2, bottom: 0.3 };   // 왼쪽 위에서 오는 빛
+  for (const [name, TL, TR, BL] of faces3D()) {
+    const a0 = rot(TL), a1 = rot(TR), a2 = rot(BL);
+    const u = [a1[0] - a0[0], a1[1] - a0[1], a1[2] - a0[2]], v = [a2[0] - a0[0], a2[1] - a0[1], a2[2] - a0[2]];
+    const nz = u[0] * v[1] - u[1] * v[0];
+    if (-nz / (Math.hypot(...u) * Math.hypot(...v)) <= 0.001) continue;   // 뒤를 향한 면은 안 그림
+    const t = V3.tex[name], p0 = P(TL), p1 = P(TR), p2 = P(BL);
+    x.save();
+    x.beginPath(); x.moveTo(p0[0], p0[1]); x.lineTo(p1[0], p1[1]); x.lineTo(p1[0] + p2[0] - p0[0], p1[1] + p2[1] - p0[1]); x.lineTo(p2[0], p2[1]); x.closePath(); x.clip();
+    if (t) { x.setTransform((p1[0] - p0[0]) / t.width, (p1[1] - p0[1]) / t.width, (p2[0] - p0[0]) / t.height, (p2[1] - p0[1]) / t.height, p0[0], p0[1]); x.drawImage(t, -0.5, -0.5, t.width + 1, t.height + 1); x.setTransform(1, 0, 0, 1, 0, 0); }
+    else { x.fillStyle = '#fffbef'; x.fill(); }
+    const sh = (SHADE[name] || 0) + (name === 'right' && yaw > 0 ? -0.1 : 0) + (name === 'left' && yaw > 0 ? 0.1 : 0);
+    if (sh > 0) { x.fillStyle = `rgba(12,16,36,${sh.toFixed(3)})`; x.fill(); }
+    x.restore();
+  }
+}
+function bg3D(x, Wc, Hc) {
+  const g = x.createLinearGradient(0, 0, 0, Hc), bg = V3BG[V3.bg]; g.addColorStop(0, bg[1]); g.addColorStop(1, bg[0]);
+  x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = g; x.fillRect(0, 0, Wc, Hc);
+}
+function draw3D(cv3) {
+  cv3 = cv3 || $('v3c'); const x = cv3.getContext('2d'), Wc = cv3.width, Hc = cv3.height, { W, D, H } = V3.dim;
+  bg3D(x, Wc, Hc);
+  const diag = Math.hypot(W, D, H);
+  if (V3.mode === 'mock') {
+    // 목업: 뒤 상자(앞면·왼쪽 옆면) + 앞 상자(앞면·오른쪽 옆면)
+    const sc = Math.min(Wc, Hc) * 0.62 / Math.max(H, W + D * 0.7);
+    if (H > W * 1.8) {   // 세로로 긴 상자: 나란히 조금 벌려서
+      renderBox(x, { yaw: 28, pitch: 10, cx: Wc / 2 - W * sc * 0.72, cy: Hc * 0.47, sc: sc * 0.94 });
+      renderBox(x, { yaw: -24, pitch: 10, cx: Wc / 2 + W * sc * 0.5, cy: Hc * 0.53, sc });
+    } else {
+      renderBox(x, { yaw: 28, pitch: 12, cx: Wc * 0.40, cy: Hc * 0.44, sc: sc * 0.92 });
+      renderBox(x, { yaw: -24, pitch: 12, cx: Wc * 0.56, cy: Hc * 0.55, sc });
+    }
+  } else {
+    const sc = Math.min(Wc, Hc) * 0.74 / diag;
+    renderBox(x, { yaw: V3.yaw, pitch: V3.pitch, cx: Wc / 2, cy: Hc / 2 + 6, sc });
+  }
+}
+function save3D() {
+  // 저장은 2배 해상도로 다시 그려서
+  const c = document.createElement('canvas'); c.width = 2400; c.height = 1800; draw3D(c);
+  c.toBlob(b => download(fileName(V3.mode === 'mock' ? '목업' : '3D') + '.png', b), 'image/png');
+}
+(function bind3D() {
+  const cv3 = $('v3c'); if (!cv3) return; let dr = null;
+  cv3.addEventListener('pointerdown', e => { dr = { x: e.clientX, y: e.clientY, yaw: V3.yaw, pitch: V3.pitch }; cv3.setPointerCapture(e.pointerId); });
+  cv3.addEventListener('pointermove', e => { if (!dr || V3.mode === 'mock') return; V3.yaw = dr.yaw + (e.clientX - dr.x) * 0.5; V3.pitch = Math.max(-80, Math.min(80, dr.pitch + (e.clientY - dr.y) * 0.4)); draw3D(); });
+  cv3.addEventListener('pointerup', () => { dr = null; });
+  $('b3d').onclick = open3D;
+  $('bAdd').onclick = e => { e.stopPropagation(); $('addMenu').classList.toggle('on'); };
+  document.addEventListener('click', e => { if (!e.target.closest('.addw')) $('addMenu').classList.remove('on'); });
+  $('addMenu').addEventListener('click', e => { if (e.target.dataset.add) setTimeout(() => $('addMenu').classList.remove('on'), 0); });
+  const NAMES_SEP = { c: 'C판', m: 'M판', y: 'Y판', k: 'K판', s: '별색판' };
+  const setSep = v => {
+    S.sep = v || null; $('sepView').value = v || ''; render();
+    $('sepBar').hidden = !S.sep;
+    if (S.sep) { const sk = S.sep.startsWith('s:') ? S.sep.slice(2) : null, sn = sk && BRAND.colors[sk] ? BRAND.colors[sk].spot : ''; $('sepMsg').textContent = sk ? `${sn.replace(/^PANTONE\s*/, '')} 별색판만 보는 중이에요 · ${sn}로 찍히는 부분` : `${NAMES_SEP[S.sep]}만 보는 중이에요 · 진할수록 잉크가 많이 들어가요`; }
+  };
+  $('sepView').onchange = e => setSep(e.target.value);
+  $('sepBack').onclick = () => setSep('');
+  $('sepView').value = ''; S.sep = null;   // 새로고침해도 항상 컬러로 시작
+  $('bProj').onclick = openProjects; $('pjNew').onclick = newProject; $('pjClose').onclick = () => $('pj').classList.remove('on');
+  $('hpClose').onclick = () => $('hp').classList.remove('on');
+  $('bPF').onclick = () => $('pf').classList.contains('on') ? $('pf').classList.remove('on') : openPF();
+  $('pfClose').onclick = () => $('pf').classList.remove('on');
+  $('v3Close').onclick = () => $('v3d').classList.remove('on');
+  $('v3Save').onclick = save3D;
+  $('v3Bg').onclick = () => { V3.bg = (V3.bg + 1) % V3BG.length; draw3D(); };
+  document.querySelectorAll('[data-v3]').forEach(b => b.onclick = () => { const [yw, pc] = b.dataset.v3.split(',').map(Number); V3.mode = 'one'; V3.yaw = yw; V3.pitch = pc; draw3D(); });
+  $('v3Mock').onclick = () => { V3.mode = 'mock'; draw3D(); };
+})();
+$('bPng').onclick = async () => {
+  if (!S.g) return;
+  const b = S.a.bbox, chip = S.els.filter(e => e.role === 'chip').map(e => Engine.elBox(e, BRAND));
+  const x1 = Math.max(b.x1, ...chip.map(c => c.x + c.w)), m = 8, k = 6;
+  const W = Math.round((x1 - b.x0 + 2 * m) * k), H = Math.round((b.y1 - b.y0 + 2 * m) * k);
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, W, H);
+  x.setTransform(k, 0, 0, k, -(b.x0 - m) * k, -(b.y0 - m) * k);
+  for (const el of S.els) {
+    if (el.hidden) continue;
+    if (el.type === 'image') { const im = await new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = el.preview; }); if (im) x.drawImage(im, el.x, el.y, el.w, el.h); continue; }
+    if (el.clip) { x.save(); x.beginPath(); x.rect(el.clip.x, el.clip.y, el.clip.w, el.clip.h); x.clip(); }
+    for (const p of primsOf(el)) if (p.fill && p.cmds.length) { x.fillStyle = viewHex(p.fill); x.fill(new Path2D(Engine.toD(p.cmds)), p.eo ? 'evenodd' : 'nonzero'); }
+    if (el.clip) x.restore();
+  }
+  x.lineWidth = 0.3;
+  for (const s of (S.a.segs || S.g.segs)) {
+    const red = s.crease; x.strokeStyle = red ? '#e8341c' : '#1650aa'; x.setLineDash(red ? [2, 1] : []);
+    x.beginPath(); x.moveTo(...s.p[0]); if (s.t === 'L') x.lineTo(...s.p[1]); else x.bezierCurveTo(...s.p[1], ...s.p[2], ...s.p[3]); x.stroke();
+  }
+  c.toBlob(blob => download(fileName('미리보기') + '.png', blob), 'image/png');
+};
+$('bSave').onclick = () => download(fileName('작업파일') + '.json', JSON.stringify(project()), 'application/json');
+$('bOpen').onclick = () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,application/json'; i.onchange = async () => { try { await loadProject(JSON.parse(await i.files[0].text())); toast('작업파일을 열었어요'); } catch (e) { toast('열지 못했어요: ' + e.message); } }; i.click(); };
+function project() { return { v: 2, brand: S.brand || 'akeiby', url: ($('slUrl') || {}).value || '', lkNo: ($('lkNo') || {}).value || '', file: S.file ? { name: S.file.name, b64: b64(S.file.bytes) } : null, copy: S.copy, spot: S.spot, marks: S.marks, live: S.live, op: S.op, glueBlank: S.glueBlank, rev: S.rev || 0, els: S.els, roles: S.a ? S.a.cols.map(c => c.role) : null, dim: S.a ? [S.a.W, S.a.D, S.a.H, S.a.cols.length] : null }; }
+async function loadProject(p) {
+  useBrand(p.brand || 'akeiby');
+  S.copy = Object.assign(S.copy, p.copy || {}); S.spot = true; /* 아케이바이 블루는 항상 별색(PANTONE 2736 C) */ S.marks = p.marks !== false; S.live = p.live !== false; S.op = p.op !== false; S.glueBlank = !!p.glueBlank; S.rev = p.rev || 0; copyToForm();
+  if ($('slUrl')) { $('slUrl').value = p.url || ''; $('lkNo').value = p.lkNo || ''; }
+  S.els = p.els || [];
+  let redo = false;
+  if (p.file) {
+    await setDie(p.file.name, unb64(p.file.b64), false);
+    // 칼선 읽는 방식이 좋아져서 면 구성이 저장 때와 달라졌으면(면 개수·크기) 예전 배치는 버리고 새로 앉힘. 문안은 그대로
+    const d = p.dim, a = S.a;
+    redo = (p.roles && p.roles.length !== a.cols.length) || (d && (d[3] !== a.cols.length || Math.abs(d[2] - a.H) > 1 || Math.abs(d[0] - a.W) > 1));
+    if (p.roles && !redo) p.roles.forEach((r, i) => { if (S.a.cols[i]) S.a.cols[i].role = r; });
+    dieInfo();
+  }
+  render();
+  if (redo) { autoLayout(); toast('칼선을 더 정확히 읽게 돼서 디자인을 새로 앉혔어요 (문안은 그대로예요)', 5000); }
+}
+
+/* ---------- 작업 목록: 제품별 작업을 이 브라우저(IndexedDB)에 여러 개 보관 ---------- */
+// (함수 속성에 보관: 툴이 켜질 때 이 줄보다 먼저 불려도 되게)
+function pdb() {
+  if (pdb.db) return Promise.resolve(pdb.db);
+  return new Promise((res, rej) => { const q = indexedDB.open('akeiby-projects', 1); q.onupgradeneeded = () => q.result.createObjectStore('p', { keyPath: 'id' }); q.onsuccess = () => res(pdb.db = q.result); q.onerror = () => rej(q.error); });
+}
+async function pdo(mode, fn) { const db = await pdb(); return new Promise((res, rej) => { const t = db.transaction('p', mode), s = t.objectStore('p'); const r = fn(s); t.oncomplete = () => res(r && r.result); t.onerror = () => rej(t.error); }); }
+const newPid = () => 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+async function thumbOf() { try { const R = await rasterArt(1.6), w = 240, c = document.createElement('canvas'); c.width = w; c.height = Math.round(R.c.height * w / R.c.width); c.getContext('2d').drawImage(R.c, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', 0.7); } catch (e) { return ''; } }
+let pSaveT;
+function saveProjectSoon() {
+  if (!S.g || !window.indexedDB) return;
+  clearTimeout(pSaveT); pSaveT = setTimeout(async () => {
+    try {
+      if (!S.pid) { S.pid = newPid(); try { localStorage.setItem('akeiby-pid', S.pid); } catch (e) { } }
+      const name = S.pname || (S.copy.nameKo || '').trim() || (S.file && S.file.name.replace(/\.pdf$/i, '')) || '이름 없는 작업';
+      const rec = { id: S.pid, name, custom: !!S.pname, updated: Date.now(), thumb: await thumbOf(), data: project() };
+      await pdo('readwrite', s => s.put(rec));
+    } catch (e) { }
+  }, 1500);
+}
+async function openProjects() {
+  let list = []; try { list = await pdo('readonly', s => s.getAll()); } catch (e) { return toast('이 브라우저에서는 작업 목록을 쓸 수 없어요'); }
+  list.sort((x, y) => y.updated - x.updated);
+  const fmt = t => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  $('pjList').innerHTML = list.length ? list.map(p => `<div class="pj${p.id === S.pid ? ' cur' : ''}" data-id="${esc(p.id)}"><div class="pjt">${p.thumb ? `<img src="${p.thumb}" alt="">` : ''}</div><input class="pjn" value="${esc(p.name)}" aria-label="작업 이름"><span class="note">${fmt(p.updated)}${p.id === S.pid ? ' · 지금 작업' : ''}</span><div class="row"><button class="btn" data-op="open">열기</button><button class="btn alt" data-op="dup">복제</button><button class="btn alt" data-op="del">지우기</button></div></div>`).join('') : '<p class="note">아직 저장된 작업이 없어요. 칼선을 넣고 작업하면 자동으로 여기에 쌓여요.</p>';
+  $('pjList').querySelectorAll('.pj').forEach(el => {
+    const id = el.dataset.id, rec = list.find(p => p.id === id);
+    el.querySelector('.pjn').onchange = async ev => { rec.name = ev.target.value.trim() || rec.name; rec.custom = true; if (id === S.pid) S.pname = rec.name; await pdo('readwrite', s => s.put(rec)); };
+    el.querySelectorAll('[data-op]').forEach(b => b.onclick = async () => {
+      const op = b.dataset.op;
+      if (op === 'open') { clearTimeout(pSaveT); S.pid = id; S.pname = rec.custom ? rec.name : ''; try { localStorage.setItem('akeiby-pid', id); } catch (e) { } S.undo = []; S.redo = []; await loadProject(rec.data); save(); $('pj').classList.remove('on'); toast(`‘${rec.name}’ 작업을 열었어요`); }
+      if (op === 'dup') { const c = { ...rec, id: newPid(), name: rec.name + ' 복사본', custom: true, updated: Date.now() }; await pdo('readwrite', s => s.put(c)); openProjects(); }
+      if (op === 'del') { if (await ask(`‘${rec.name}’ 작업을 목록에서 지울까요? 되돌릴 수 없어요.`)) { await pdo('readwrite', s => s.delete(id)); if (id === S.pid) { S.pid = null; S.pname = ''; } openProjects(); } }
+    });
+  });
+  $('pj').classList.add('on');
+}
+async function newProject() {
+  if (S.g && !(await ask('지금 작업은 작업 목록에 저장돼 있어요. 새 작업을 시작할까요?'))) return;
+  clearTimeout(pSaveT); S.pid = null; S.pname = ''; try { localStorage.removeItem('akeiby-pid'); localStorage.removeItem('akeiby-pkg-v2'); } catch (e) { }
+  location.reload();
+}
+/* ---------- persistence (this browser only) ---------- */
+let saveT;
+function save() { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem('akeiby-pkg-v2', JSON.stringify(project())); } catch (e) { try { localStorage.removeItem('akeiby-pkg-v2'); } catch (e2) { } } }, 400); saveProjectSoon(); }   // 너무 크면 작업 목록(IndexedDB)에만 저장
+function restore() {
+  try { S.pid = localStorage.getItem('akeiby-pid') || null; } catch (e) { }
+  let p = null; try { p = JSON.parse(localStorage.getItem('akeiby-pkg-v2') || 'null'); } catch (e) { }
+  if (p && p.v) { loadProject(p).catch(() => { }); return; }
+  // 브라우저 기본 저장 공간에 없으면 작업 목록에서 마지막 작업을 되살림
+  if (S.pid && window.indexedDB) {
+    pdo('readonly', s => s.get(S.pid)).then(rec => { if (rec && rec.data) { S.pname = rec.custom ? rec.name : ''; loadProject(rec.data).then(() => toast(`‘${rec.name}’ 작업을 이어서 열었어요`)); } else copyToForm(); }).catch(() => copyToForm());
+    return;
+  }
+  // earlier version of this tool: bring over the dieline and copy, then lay out with the new design
+  let o = null; try { o = JSON.parse(localStorage.getItem('akeiby-pkg') || 'null'); } catch (e) { }
+  if (o && o.v) {
+    const c = o.copy || {};
+    Object.assign(S.copy, { nameKo: c.nameKo || '', nameEn: c.nameEn || '', qty: c.qty || c.desc || '', back: c.back || '', recycle: c.recycle !== false, notes: c.notes || [] });
+    copyToForm();
+    if ($('slUrl')) { $('slUrl').value = o.url || ''; $('lkNo').value = o.no || ''; }
+    if (o.file) setDie(o.file.name, unb64(o.file.b64), true).then(() => toast('이전 작업의 칼선과 문안으로 새 디자인을 앉혔어요', 4000)).catch(() => { });
+    return;
+  }
+  copyToForm();
+}
+let lastErrT = 0;
+const onErr = m => { if (Date.now() - lastErrT < 4000) return; lastErrT = Date.now(); toast('문제가 생겼어요: ' + String(m || '').slice(0, 80) + ' (작업은 자동 저장돼 있어요)', 5000); };
+window.addEventListener('error', e => { if (e.message && !/ResizeObserver/.test(e.message)) onErr(e.message); });
+window.addEventListener('unhandledrejection', e => onErr(e.reason && (e.reason.message || e.reason)));
+window.__ak = { get S() { return S; }, get BRAND() { return BRAND; }, zones, freeEl, zoneFor, render, pdo, loadProject, restore, setSel, inspector, useBrand, autoLayout, preflight };
+}
