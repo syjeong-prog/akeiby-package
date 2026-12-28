@@ -193,7 +193,12 @@
     return cmds;
   }
   // 글자 줄 목록 (글자 그대로 내보낼 때 씀): [{ line, x, y(기준선), size, track }]
+  // 180° 돌린 글은 기준선 시작점도 돌린 자리로 주고 rot: 180을 붙임
   function textLines(el) {
+    if (el.rot === 180) {
+      const L = textLines({ ...unflip(el), rot: 0 }), w = el.type === 'flow' ? el.w : el._w, h = el.type === 'flow' ? el.h : el._h;
+      return L.map(l => ({ ...l, x: 2 * el.x + w - l.x, y: 2 * el.y + h - l.y, rot: 180 }));
+    }
     if (el.type === 'flow') return fitFlow(el).lines.map(L => ({ line: L.line, x: L.x, y: L.y, size: L.size, track: L.track != null ? L.track : el.track || 0, fill: L.fill, ws: L.ws || 0 }));
     const lines = [];
     for (const para of (el.text || '').split('\n')) {
@@ -497,8 +502,15 @@
     }
     return { ok, lines: out, size, rules };
   }
-  function flowFits(el) { const r = flowLayout(el, Math.max(el.minSize || 0, el.size || 0)); return r.ok; }
+  // 180° 돌린 문안: 피할 자리·이어쓰기 칸을 돌리기 전 좌표로 바꿔서 배치한 뒤 통째로 돌림
+  function unflip(el) {
+    if (el.type !== 'flow' || el.rot !== 180) return el;
+    const m = a => ({ ...a, dx: el.w - a.dx - a.w, dy: el.h - a.dy - a.h });
+    return { ...el, rot: 0, ...(el.avoid ? { avoid: el.avoid.map(m) } : {}), ...(el.more ? { more: el.more.map(m) } : {}) };
+  }
+  function flowFits(el) { el = unflip(el); const r = flowLayout(el, Math.max(el.minSize || 0, el.size || 0)); return r.ok; }
   function fitFlow(el) {
+    if (el.rot === 180) { const u = unflip(el), r = fitFlow(u); el.size = u.size; return r; }
     const min = Math.max(el.minSize || 0, el.floor != null ? el.floor : 6 * 25.4 / 72), max = Math.max(min, el.maxSize || 3.2);
     let r = null, size = Math.max(min, el.size || max);
     if (el.auto) {
@@ -553,6 +565,8 @@
       // 왼쪽 정렬 글자는 상자를 글자 폭에 딱 맞춤(옮기기 쉽게). 줄바꿈 폭은 el.w 그대로
       const fitW = Math.max(0, ...lines.map(l => lineWidth(l, el.size, el.track || 0)));
       el._w = el.w && (el.align === 'center' || el.align === 'right') ? el.w : el.w ? Math.min(el.w, fitW) || el.w : fitW;
+      // 뒤집힌 글자(뒷면 180°)는 읽는 방향의 시작이 오른쪽이라, 글을 고쳐 폭이 바뀌면 오른쪽 아래를 붙잡아 둠
+      if (el.flip) { if (rot === 180 && el._ft != null && el._ft !== el.text) { el.x += el._fw - el._w; el.y += el._fh - el._h; } el._ft = el.text; el._fw = el._w; el._fh = el._h; }
       if (rot) all = xform(all, rotAbout(el.x + el._w / 2, el.y + el._h / 2, rot));
       add(all, el.fill);
     } else if (el.type === 'flow') {
@@ -561,6 +575,7 @@
       for (const L of r.lines) (byFill[L.fill || el.fill] || (byFill[L.fill || el.fill] = [])).push(...drawLine(L.line, L.x, L.y, L.size, L.track != null ? L.track : el.track || 0, L.ws || 0));
       for (const [f, cmds] of Object.entries(byFill)) add(cmds, f);
       for (const q of r.rules || []) P.push({ cmds: rectCmds(q.x, q.y, q.w, q.h), fill: el.ruleFill || el.fill, eo: false, rule: true });
+      if (rot === 180) for (const p of P) p.cmds = xform(p.cmds, rotAbout(el.x + el.w / 2, el.y + el.h / 2, 180));
     } else if (el.type === 'art') {   // 브랜드 그림(로고·도장 등): brand.art[name], 부분마다 색 (el.map으로 바꿀 수 있음)
       const A = brand.art && brand.art[el.name]; if (A) {
         const k = el.w / A.w, h = A.h * k;
@@ -608,7 +623,7 @@
           for (const part of M.cmds) { let c = xform(part.cmds, (x, y) => [g.x + x * g.k, g.y + y * g.k]); if (rot) c = xform(c, rotAbout(b.x + b.w / 2, b.y + b.h / 2, rot)); add(c, el.fill || 'black', part.eo); }
           g.lines.forEach((ln, i) => { const lw = runWidth('pt-b', ln, g.ts, 0), t = runCmds('pt-b', ln, b.x + b.w / 2 - lw / 2, g.y + g.h + g.ts * 1.25 * (i + 1) - g.ts * 0.18, g.ts, 0).cmds; add(rot ? xform(t, rotAbout(b.x + b.w / 2, b.y + b.h / 2, rot)) : t, el.fill || 'black', false); });
         }
-        else add(recycleMark(el), el.fill || 'black', false); }
+        else { const b = recBox(el, brand), c = recycleMark(el); add(rot ? xform(c, rotAbout(b.x + b.w / 2, b.y + b.h / 2, rot)) : c, el.fill || 'black', false); } }
     } else if (el.type === 'food') {   // 식품용 마크 (공식 도안을 벡터로 옮긴 것)
       const F = brand.food, k = el.w / F.w;
       let c = xform(_cache.food || (_cache.food = parseD(F.d)), (x, y) => [el.x + x * k, el.y + y * k]);
@@ -620,7 +635,7 @@
       const k = el.w / el.vw; const all = [];
       for (const p of el.paths) all.push(...xform(p, (x, y) => [el.x + x * k, el.y + y * k]));
       add(rectCmds(el.x, el.y, el.w, el.h), 'white');
-      add(all, el.fill || 'black', false);
+      add(rot === 180 ? xform(all, rotAbout(el.x + el.w / 2, el.y + el.h / 2, 180)) : all, el.fill || 'black', false);
     }
     return P;
   }
@@ -984,6 +999,7 @@
       const ih = Math.min(z.h * 0.96, z.w * 0.1); iconRow(icons, z, ih, ih * 0.4, { navy: 'white' }, c.role + '-foot');
     };
     side(col('right'), true, ['spray', 'mug']); side(col('left'), false, ['hanger', 'plant']);
+    const k0 = E.length;
     if (K && !long(K)) face(K);
     else if (K) {
       // 뒷면: 로고·제품명 → 문안(여러 단) → 분리배출 → 바코드
@@ -1004,6 +1020,16 @@
       // 6pt로 넘치면 5pt까지만 줄여 봄 (그래도 넘치면 검수에서 알려 줌)
       for (const s of [6, 5.5, 5]) { KF.size = pt(s); KF.maxSize = KF.minSize = KF.size; if (!KF.text || flowFits(KF)) break; }
       E.push(KF);
+    }
+    // 뒷면은 상자를 옆으로 돌렸을 때 바로 읽히게 180° 뒤집음
+    if (K) {
+      const list = E.slice(k0), sx = K.x0 + K.x1, sy = K.y0 + K.y1; stack(list, brand);
+      for (const q of list) prims(q, brand);
+      for (const q of list) {
+        const b = elBox(q, brand), m = r => ({ ...r, dx: q.w - r.dx - r.w, dy: q.h - r.dy - r.h });
+        q.x += sx - 2 * b.x - b.w; q.y += sy - 2 * b.y - b.h; q.rot = ((q.rot || 0) + 180) % 360; q.flip = true;
+        if (q.avoid) q.avoid = q.avoid.map(m); if (q.more) q.more = q.more.map(m);
+      }
     }
     // 왼쪽 끝 판: 로고 (세로 배치에서 뚜껑 로고와 같은 자리·방향)
     if (a.lid) { const L = a.lid, w = Math.min((L.y1 - L.y0) * 0.6, (L.x1 - L.x0) * 0.5 / LR); E.push({ id: id(), type: 'logo', x: (L.x0 + L.x1) / 2 - w / 2, y: (L.y0 + L.y1) / 2 - w * LR / 2, w, fill: 'white', rot: L.on === 'back' ? 90 : 270 }); }
@@ -1171,6 +1197,7 @@
       if (!el.after) continue;
       const p = byId.get(el.after); if (!p) continue;
       if (p._h == null) prims(p, brand);
+      if (el.flip && el.rot === 180) { prims(el, brand); el.y = p.text ? p.y - (el.gap || 0) - el._h : p.y; continue; }   // 뒤집힌 묶음은 위로 쌓임
       el.y = p.y + (p.text ? p._h : 0) + (p.text ? el.gap || 0 : 0);
     }
   }
@@ -1178,7 +1205,7 @@
   /* ---------------- PDF export ---------------- */
   // opt: {spot: bool}; images: el.type==='image' with el.fmt png|jpg|pdf and el.bytes (Uint8Array)
   async function exportPDF(PDFLib, { pageW, pageH, dielineBytes, elements, brand, spot, liveText, fontBytes, fontkit, overprintBlack }) {
-    const { PDFDocument, PDFName, PDFOperator, PDFNumber, PDFHexString } = PDFLib;
+    const { PDFDocument, PDFName, PDFOperator, PDFNumber, PDFHexString, degrees } = PDFLib;
     const doc = await PDFDocument.create();
     doc.setTitle('AKEIBY package'); doc.setCreator('AKEIBY 패키지 자동 작업기');
     const page = doc.addPage([pageW * PT, pageH * PT]);
@@ -1212,9 +1239,11 @@
       const ops = [op('BDC', [PDFName.of('OC'), PDFName.of(tag)])];
       for (const el of els) {
         if (el.hidden) continue;
-        if (live && ((el.type === 'text' && !el.rot) || el.type === 'flow')) {
+        if (live && ((el.type === 'text' && !(el.rot % 180)) || el.type === 'flow')) {
+          if (el.type === 'text') prims(el, brand);
           for (const L of textLines(el)) {
-            const toks = L.ws ? lineToks(L.line, L.size, L.track, L.ws).map(k => ({ t: k.t, font: k.font, x: L.x + k.dx })) : null;
+            const d = L.rot === 180 ? -1 : 1;
+            const toks = L.ws ? lineToks(L.line, L.size, L.track, L.ws).map(k => ({ t: k.t, font: k.font, x: L.x + d * k.dx })) : null;
             let cx = L.x;
             for (const r of (toks || L.line)) {
               if (!r.t) continue;
@@ -1223,29 +1252,30 @@
               const opt = overprintBlack && (L.fill || el.fill) === 'black';
               if (opt) ops.push(op('q'), op('gs', [PDFName.of('GOP')]));
               ops.push(op('BT'), ...fillOps(L.fill || el.fill, forceSpot), op('Tf', [key, N(L.size * PT)]), op('Tc', [N(L.track / 1000 * L.size * PT)]),
-                op('Tm', [N(1), N(0), N(0), N(1), N(X(cx)), N(Y(L.y))]), op('Tj', [f.encodeText(r.t)]), op('ET'));
+                op('Tm', [N(d), N(0), N(0), N(d), N(X(cx)), N(Y(L.y))]), op('Tj', [f.encodeText(r.t)]), op('ET'));
               if (opt) ops.push(op('Q'));
-              cx += runWidth(r.font, r.t, L.size, L.track);
+              cx += d * runWidth(r.font, r.t, L.size, L.track);
             }
           }
           if (el.type !== 'flow' || !prims(el, brand).some(p => p.rule)) continue;
         }
-        const liveTxt = live && ((el.type === 'text' && !el.rot) || el.type === 'flow');   // 글자는 위에서 썼으니 구분선만
+        const liveTxt = live && ((el.type === 'text' && !(el.rot % 180)) || el.type === 'flow');   // 글자는 위에서 썼으니 구분선만
         if (el.clip) ops.push(op('q'), op('re', [N(X(el.clip.x)), N(Y(el.clip.y + el.clip.h)), N(el.clip.w * PT), N(el.clip.h * PT)]), op('W'), op('n'));   // 날개 모양대로 잘라 보이기
         for (const p of prims(el, brand)) {
           if (liveTxt && !p.rule) continue;
           if (p.image) {
             const im = p.image; if (!im.bytes) continue;
             const name = 'Im' + (xi++);
+            const at = im.rot === 180 ? { x: X(im.x + im.w), y: Y(im.y), rotate: degrees(180) } : { x: X(im.x), y: Y(im.y + im.h) };
             if (im.fmt === 'pdf') {
               const [emb] = await doc.embedPdf(im.bytes, [0]);
               page.pushOperators(...ops.splice(0)); ops.length = 0;
-              page.drawPage(emb, { x: X(im.x), y: Y(im.y + im.h), width: im.w * PT, height: im.h * PT });
+              page.drawPage(emb, { ...at, width: im.w * PT, height: im.h * PT });
               continue;
             }
             const img = im.fmt === 'png' ? await doc.embedPng(im.bytes) : await doc.embedJpg(im.bytes);
             page.pushOperators(...ops.splice(0)); ops.length = 0;
-            page.drawImage(img, { x: X(im.x), y: Y(im.y + im.h), width: im.w * PT, height: im.h * PT });
+            page.drawImage(img, { ...at, width: im.w * PT, height: im.h * PT });
             continue;
           }
           if (!p.cmds.length || !p.fill) continue;

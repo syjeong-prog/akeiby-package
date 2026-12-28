@@ -198,7 +198,7 @@ function applyFood() {
   const t = Engine.buildTemplate(S.a, S.copy, BRAND).find(e => e.role === 'food');
   if (!t) return;
   const rec = S.els.find(e => e.role === 'recycle');
-  if (rec) { const rb = Engine.elBox(rec, BRAND); t.h = rb.h; t.w = t.h * BRAND.food.w / BRAND.food.h; t.x = rb.x - rb.w * 0.18 - t.w; t.y = rb.y; }
+  if (rec) { const rb = Engine.elBox(rec, BRAND); t.h = rb.h; t.w = t.h * BRAND.food.w / BRAND.food.h; t.x = rec.rot === 180 ? rb.x + rb.w * 1.18 : rb.x - rb.w * 0.18 - t.w; t.y = rb.y; if (rec.rot === 180) { t.rot = 180; t.flip = true; } else { delete t.rot; delete t.flip; } }
   S.els.push(t);
 }
 // 세부 표기도 바로 반영
@@ -400,6 +400,9 @@ async function fileToImageEl(f) {
   }
   throw new Error('PDF, AI, EPS, PNG, JPG 파일만 쓸 수 있어요');
 }
+// 뒷면이 180° 뒤집힌 배치인지 (가로 배치). 올린 파일도 같은 방향으로 놓음
+const flipped = () => S.els.some(e => e.flip && e.rot === 180);
+const flipOf = old => (old ? old.rot === 180 : flipped()) ? { rot: 180, flip: true } : {};
 function placeArt(role, data, label, at) {
   if (data.fmt === 'eps') return placeEps(role, data, label, at);
   // replaces the element with this role (barcode / recycle / food) by the uploaded artwork, keeping its spot
@@ -407,13 +410,13 @@ function placeArt(role, data, label, at) {
   let box;
   if (old) box = Engine.elBox(old, BRAND);
   else if (at) box = at;
-  else { const k = S.a && S.a.cols.find(c => c.role === 'back'); if (!k) return toast('먼저 칼선을 올려 주세요'); box = S.a.lay ? { x: k.x1 - 40, y: k.y0 + 2, w: 25, h: k.y1 - k.y0 - 4 } : { x: k.x0 + 10, y: S.a.bot - 40, w: 25, h: 25 }; }
+  else { const k = S.a && S.a.cols.find(c => c.role === 'back'); if (!k) return toast('먼저 칼선을 올려 주세요'); box = S.a.lay ? { x: flipped() ? k.x0 + 5 : k.x1 - 40, y: k.y0 + 2, w: 25, h: k.y1 - k.y0 - 4 } : { x: k.x0 + 10, y: S.a.bot - 40, w: 25, h: 25 }; }
   const ar = data.ar || (data.hmm / data.wmm) || 1;
   // 원래 자리 크기 안에 비율 유지 (실제 크기를 아는 파일은 그보다 키우지 않음)
   const w = Math.min(box.w, box.h / ar, data.wmm || Infinity), h = w * ar;
-  snap();
+  const fl = flipOf(old); snap();
   S.els = S.els.filter(e => e !== old);
-  const el = { id: role + Date.now(), type: 'image', role, fmt: data.fmt, b64: data.b64, preview: data.preview, x: box.x, y: box.y + box.h - h, w, h, ar, label, blk: old && old.blk };
+  const el = { id: role + Date.now(), type: 'image', role, fmt: data.fmt, b64: data.b64, preview: data.preview, ...fl, x: fl.rot ? box.x + box.w - w : box.x, y: fl.rot ? box.y : box.y + box.h - h, w, h, ar, label, blk: old && old.blk };
   S.els.push(el); setSel([el.id]); render(); inspector(); save();
 }
 function placeEps(role, d, label, at) {
@@ -422,18 +425,18 @@ function placeEps(role, d, label, at) {
   if (role === 'barcode' && d.code && !d.hasGlyphs) {
     snap(); S.copy.barcode = d.code; $('cBar').value = d.code; barState();
     if (old && old.type === 'barcode') old.code = d.code;
-    else { const b = old ? Engine.elBox(old, BRAND) : null; S.els = S.els.filter(e => e !== old); const k = S.a && S.a.cols.find(c => c.role === 'back'); S.els.push({ id: 'b' + Date.now(), type: 'barcode', role: 'barcode', code: d.code, x: b ? b.x : S.a.lay ? k.x1 - 40 : k.x0 + 7, y: b ? b.y + b.h - 23.3 : S.a.lay ? k.y0 + 2 : S.a.bot - 30, scale: 0.9 }); }
+    else { const b = old ? Engine.elBox(old, BRAND) : null, fl = flipOf(old); S.els = S.els.filter(e => e !== old); const k = S.a && S.a.cols.find(c => c.role === 'back'); S.els.push({ id: 'b' + Date.now(), type: 'barcode', role: 'barcode', code: d.code, ...fl, x: b ? b.x : S.a.lay ? (fl.rot ? k.x0 + 5 : k.x1 - 40) : k.x0 + 7, y: b ? (fl.rot ? b.y : b.y + b.h - 23.3) : S.a.lay ? k.y0 + 2 : S.a.bot - 30, scale: 0.9 }); }
     render(); inspector(); save();
     return toast(`EPS에서 바코드 번호 ${d.code}를 읽어 같은 바코드를 벡터로 그렸어요`, 5000);
   }
   if (!d.vec.paths.length) return toast(d.code ? `EPS 그림은 못 읽었지만 번호 ${d.code}는 찾았어요. 바코드 번호 칸에 넣었어요.` : 'EPS를 읽지 못했어요. PDF나 AI로 저장해서 올려 주세요.', 6000), d.code && ($('cBar').value = d.code, formToCopy(), syncCopy());
   snap();
   let box;
-  if (old) box = Engine.elBox(old, BRAND); else if (at) box = at; else { const k = S.a.cols.find(c => c.role === 'back'); box = S.a.lay ? { x: k.x1 - 40, y: k.y0 + 2, w: 30, h: k.y1 - k.y0 - 4 } : { x: k.x0 + 10, y: S.a.bot - 40, w: 30, h: 25 }; }
+  if (old) box = Engine.elBox(old, BRAND); else if (at) box = at; else { const k = S.a.cols.find(c => c.role === 'back'); box = S.a.lay ? { x: flipped() ? k.x0 + 5 : k.x1 - 40, y: k.y0 + 2, w: 30, h: k.y1 - k.y0 - 4 } : { x: k.x0 + 10, y: S.a.bot - 40, w: 30, h: 25 }; }
   // 원래 자리(바코드·마크 칸) 크기에 맞춰 비율 유지해서 넣음
-  const ar = d.vec.h / d.vec.w, w = Math.min(d.vec.w, box.w, box.h / ar), h = w * ar;
+  const fl = flipOf(old), ar = d.vec.h / d.vec.w, w = Math.min(d.vec.w, box.w, box.h / ar), h = w * ar;
   S.els = S.els.filter(e => e !== old);
-  const el = { id: role + Date.now(), type: 'vec', role, paths: d.vec.paths, vw: d.vec.w, vh: d.vec.h, x: box.x, y: box.y + box.h - h, w, h, fill: 'black', label, blk: old && old.blk };
+  const el = { id: role + Date.now(), type: 'vec', role, paths: d.vec.paths, vw: d.vec.w, vh: d.vec.h, ...fl, x: fl.rot ? box.x + box.w - w : box.x, y: fl.rot ? box.y : box.y + box.h - h, w, h, fill: 'black', label, blk: old && old.blk };
   S.els.push(el); setSel([el.id]); render(); inspector(); save();
   toast(label + ' EPS를 벡터로 넣었어요' + (d.code && !d.hasGlyphs ? '' : ''), 4000);
 }
@@ -454,7 +457,9 @@ $('fMark').onchange = async e => {
       // 왼쪽 자리가 바코드 등과 겹치거나 면 안전선을 넘으면 마크 줄 위로
       const K = S.a.cols.find(c => c.x0 <= l.x && l.x <= c.x1), minX = K ? K.x0 + Engine.safe(S.a, BRAND).h : -1e9;
       const hit = S.els.some(x => !x.hidden && x.type !== 'flow' && x.role !== 'chip' && x.role !== 'bg' && !(x.role && (x.role === 'recycle' || x.role === 'food' || x.role.startsWith('mark'))) && (() => { const b = Engine.elBox(x, BRAND); return b.x < at.x + at.w && at.x < b.x + b.w && b.y < at.y + at.h && at.y < b.y + b.h; })());
-      if (hit || at.x < minX) { at = { x: r.x + r.w - h, y: top - h * 0.15 - h, w: h, h }; moved = true; }
+      if (flipped()) {   // 뒤집힌 뒷면: 읽는 방향의 왼쪽 = 화면 오른쪽
+        at = { x: r.x + r.w + h * 0.15, y: top, w: h, h };
+      } else if (hit || at.x < minX) { at = { x: r.x + r.w - h, y: top - h * 0.15 - h, w: h, h }; moved = true; }
     }
     placeArt('mark' + Date.now(), d, f.name.replace(/\.[^.]+$/, ''), at);
     if (d.fmt !== 'eps') toast(moved ? '옆자리가 좁아서 마크 줄 위에 넣었어요. 문안과 겹치면 옮겨 주세요' : '마크 파일을 넣었어요. 캔버스에서 옮기거나 크기를 바꿀 수 있어요', 5000);
@@ -478,7 +483,7 @@ function autoLayout() {
   const conts = S.els.filter(e => e.type === 'cont' && !e.auto);   // 사람이 만든 이어쓰기 칸도 유지
   S.els = Engine.buildTemplate(S.a, S.copy, BRAND);
   if (S.safeOv && S.safeOv.faces) { const g = Engine.safe(S.a, BRAND); for (const c of S.a.cols) if (S.safeOv.faces[c.role]) shiftFace(c, faceZone(c, g), faceZone(c)); }
-  for (const im of keep) { const at = S.els.find(e => e.role === im.role); if (at) { const b = Engine.elBox(at, BRAND); im.x = b.x; im.y = b.y + b.h - im.h; S.els = S.els.filter(e => e !== at); } S.els.push(im); }
+  for (const im of keep) { delete im.rot; delete im.flip; if (flipped()) { im.rot = 180; im.flip = true; } const at = S.els.find(e => e.role === im.role); if (at) { const b = Engine.elBox(at, BRAND); const f = at.rot === 180; im.x = f ? b.x + b.w - im.w : b.x; im.y = f ? b.y : b.y + b.h - im.h; S.els = S.els.filter(e => e !== at); } S.els.push(im); }
   // 문안 상자가 바코드 옆까지 한 칸으로 넓어졌으니, 그 안에 겹치는 예전 이어쓰기 칸은 뺌
   const keepC = conts.filter(c => !S.els.some(f => f.type === 'flow' && f.wrap && overBox(c, f)));
   S.els.push(...keepC);
@@ -498,9 +503,9 @@ function syncCopy() {
   const back = S.a && S.a.cols.find(c => c.role === 'back');
   const rec = S.els.find(e => e.role === 'recycle');
   if (!S.copy.recycle && rec) S.els = S.els.filter(e => e !== rec);
-  if (S.copy.recycle && !rec && back) { const bc = S.els.find(e => e.role === 'barcode'); const b = bc ? Engine.elBox(bc, BRAND) : { x: back.x1, y: cy1(back) - 30, h: 23 }; S.els.push({ id: 'r' + Date.now(), type: 'recycle', role: 'recycle', material: S.copy.material || '종이', sub: S.copy.materialSub || '', subPt: S.copy.materialSubPt || 0, x: S.a.lay ? b.x - 18 : back.x1 - 7 * S.a.W / 100 - 15, y: b.y + b.h - 15, w: 15, fill: 'black' }); }
+  if (S.copy.recycle && !rec && back) { const bc = S.els.find(e => e.role === 'barcode'); const b = bc ? Engine.elBox(bc, BRAND) : { x: back.x1, y: cy1(back) - 30, h: 23 }; S.els.push({ id: 'r' + Date.now(), type: 'recycle', role: 'recycle', material: S.copy.material || '종이', sub: S.copy.materialSub || '', subPt: S.copy.materialSubPt || 0, ...flipOf(bc), x: flipOf(bc).rot ? b.x + b.w + 3 : S.a.lay ? b.x - 18 : back.x1 - 7 * S.a.W / 100 - 15, y: flipOf(bc).rot ? b.y : b.y + b.h - 15, w: 15, fill: 'black' }); }
   applyFood();
-  if (!S.els.some(e => e.role === 'barcode') && back) S.els.push({ id: 'b' + Date.now(), type: 'barcode', role: 'barcode', code: S.copy.barcode, x: S.a.lay ? back.x1 - 40 : back.x0 + 7 * S.a.W / 100, y: S.a.lay ? back.y0 + 2 : S.a.bot - 7 * S.a.W / 100 - 23.3, scale: 0.9 });
+  if (!S.els.some(e => e.role === 'barcode') && back) S.els.push({ id: 'b' + Date.now(), type: 'barcode', role: 'barcode', code: S.copy.barcode, ...flipOf(), x: S.a.lay ? (flipped() ? back.x0 + 5 : back.x1 - 40) : back.x0 + 7 * S.a.W / 100, y: S.a.lay ? back.y0 + 2 : S.a.bot - 7 * S.a.W / 100 - 23.3, scale: 0.9 });
   if (!S.els.some(e => e.role === 'chip')) S.els.push(...Engine.pantoneChip(S.a, BRAND));
   render(); inspector(); save();
 }
@@ -667,12 +672,12 @@ function syncAvoid() {
 function wrapOn(f) {
   f.wrap = true;
   const Z = zones(), z = zoneFor(Engine.elBox(f, BRAND), Z);
-  for (const e of S.els) if (!e.hidden && ['barcode', 'recycle', 'food', 'image', 'vec'].includes(e.type)) { const b = Engine.elBox(e, BRAND); if (zoneFor(b, Z) === z && b.y + b.h > f.y && b.x < f.x + f.w && b.x + b.w > f.x) f.h = Math.max(f.h, Math.min(z.y1, b.y + b.h) - f.y); }
+  for (const e of S.els) if (!e.hidden && ['barcode', 'recycle', 'food', 'image', 'vec'].includes(e.type)) { const b = Engine.elBox(e, BRAND); if (f.rot === 180) { if (zoneFor(b, Z) === z && b.y < f.y + f.h && b.x < f.x + f.w && b.x + b.w > f.x) { const y = Math.min(f.y, Math.max(z.y0, b.y)); f.h += f.y - y; f.y = y; } } else if (zoneFor(b, Z) === z && b.y + b.h > f.y && b.x < f.x + f.w && b.x + b.w > f.x) f.h = Math.max(f.h, Math.min(z.y1, b.y + b.h) - f.y); }
   f.moreBase = (f.moreBase || []).filter(m => !overBox({ x: f.x + m.dx, y: f.y + m.dy, w: m.w, h: m.h }, f));
   S.els = S.els.filter(c => c.type !== 'cont' || c.of !== f.id || !overBox(c, f));
 }
 // 문안 글자 줄마다의 자리
-const flowRects = e => Engine.textLines(e).map(L => ({ x: L.x, y: L.y - L.size * 0.9, w: L.line.reduce((t, q) => t + Engine.runWidth(q.font, q.t, L.size, L.track) + (L.ws || 0) * (q.t.match(/ /g) || []).length, 0), h: L.size * 1.15 }));
+const flowRects = e => Engine.textLines(e).map(L => ({ rot: L.rot, x: L.x, y: L.y - L.size * 0.9, w: L.line.reduce((t, q) => t + Engine.runWidth(q.font, q.t, L.size, L.track) + (L.ws || 0) * (q.t.match(/ /g) || []).length, 0), h: L.size * 1.15 })).map(r => r.rot === 180 ? { ...r, x: r.x - r.w, y: r.y + r.h * (1.8 / 1.15 - 1) } : r);
 // 이어쓰기 칸 안내 글씨: 문안을 가리지 않게 칸 바깥(위 → 아래 → 옆)에서 가장 덜 겹치는 자리에 놓음. 화면에만 보이고 인쇄되지 않음
 function contLabels() {
   const cs = S.els.filter(e => e.type === 'cont' && !e.hidden); if (!cs.length) return '';
@@ -701,12 +706,12 @@ function render() {
   gArt = document.createElementNS(NS, 'g'); gCut = document.createElementNS(NS, 'g'); gSel = document.createElementNS(NS, 'g');
   cv.append(gArt, gCut, gSel);
   let h = '';
-  for (const el of S.els) if (el.after) { const p = S.els.find(e => e.id === el.after); if (p && !p.hidden) { primsOf(p); el.y = p.y + (p.text ? p._h + (el.gap || 0) : 0); } }
+  for (const el of S.els) if (el.after) { const p = S.els.find(e => e.id === el.after); if (p && !p.hidden) { primsOf(p); if (el.flip && el.rot === 180) { primsOf(el); el.y = p.text ? p.y - (el.gap || 0) - el._h : p.y; } else el.y = p.y + (p.text ? p._h + (el.gap || 0) : 0); } }
   syncCont(); clampAll(); syncAvoid();
   for (const el of S.els) {
     if (el.hidden || (S.glueBlank && el.role === 'bg' && el.panel === 'glue')) continue;
     h += `<g data-id="${esc(el.id)}"${el.lock ? ' data-lock="1"' : ''}>` + (el.clip ? `<clipPath id="cp-${esc(el.id)}"><rect x="${el.clip.x}" y="${el.clip.y}" width="${el.clip.w}" height="${el.clip.h}"/></clipPath><g clip-path="url(#cp-${esc(el.id)})">` : '');
-    if (el.type === 'image') h += `<image${S.sep ? ' opacity=".25"' : ''} href="${el.preview}" x="${el.x}" y="${el.y}" width="${el.w}" height="${el.h}" preserveAspectRatio="none"/>`;
+    if (el.type === 'image') h += `<image${el.rot === 180 ? ` transform="rotate(180 ${el.x + el.w / 2} ${el.y + el.h / 2})"` : ''}${S.sep ? ' opacity=".25"' : ''} href="${el.preview}" x="${el.x}" y="${el.y}" width="${el.w}" height="${el.h}" preserveAspectRatio="none"/>`;
     else for (const p of primsOf(el)) if (p.fill && p.cmds.length) { const c = inkHex(p.fill); if (c) h += `<path d="${p.d || Engine.toD(p.cmds)}" fill="${c}"${p.eo ? ' fill-rule="evenodd"' : ''}/>`; }
     if (el.clip) h += '</g>';
     if (el.type === 'cont') { h += `<rect x="${el.x}" y="${el.y}" width="${el.w}" height="${el.h}" fill="rgba(0,160,233,.06)" stroke="#00a0e9" stroke-width="0.35" stroke-dasharray="1.6 1" vector-effect="non-scaling-stroke"/>`; }
@@ -1033,6 +1038,7 @@ function inspector() {
   if (['text', 'logo', 'rect', 'flow'].includes(el.type)) h += `<label>색</label>${sw('fill', el.fill)}`;
   if (!el.lock) h += num('x', el.x, 'X 위치 mm') + num('y', el.y, 'Y 위치 mm');
   if (['text', 'logo', 'icon', 'barcode', 'art'].includes(el.type)) h += `<label>회전</label><select data-k="rot">${[0, 90, 180, 270].map(r => `<option value="${r}"${(el.rot || 0) === r ? ' selected' : ''}>${r}°</option>`).join('')}</select>`;
+  if (['flow', 'recycle', 'food', 'vec', 'image'].includes(el.type)) h += `<label>회전</label><select data-k="rot">${[0, 180].map(r => `<option value="${r}"${(el.rot || 0) === r ? ' selected' : ''}>${r}°</option>`).join('')}</select>`;
   if (!el.lock) { const b = Engine.elBox(el, BRAND); h += `<div class="row"><div><label>가로 mm</label><input type="number" id="sW" step="0.5" value="${b.w.toFixed(1)}"></div><div><label>세로 mm</label><input type="number" id="sH" step="0.5" value="${b.h.toFixed(1)}"></div></div><div class="row" style="margin-top:6px"><button class="btn alt" data-sc="0.9">−10%</button><button class="btn alt" data-sc="0.95">−5%</button><button class="btn alt" data-sc="1.05">+5%</button><button class="btn alt" data-sc="1.1">+10%</button></div>`; }
   if (!el.lock) h += alignBar(false);
   h += `<div class="row" style="margin-top:12px"><button class="btn alt" data-act="front">맨 앞으로</button><button class="btn alt" data-act="back">맨 뒤로</button></div><div class="row" style="margin-top:6px">${el.lock ? '' : '<button class="btn alt" data-act="dup">복제</button><button class="btn alt" data-act="del">삭제</button>'}</div>`
@@ -1259,7 +1265,7 @@ async function rasterArt(k) {
   x.setTransform(k, 0, 0, k, -(b.x0 - m) * k, -(b.y0 - m) * k);
   for (const el of S.els) {
     if (el.hidden || el.role === 'chip') continue;
-    if (el.type === 'image') { const im = await new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = el.preview; }); if (im) x.drawImage(im, el.x, el.y, el.w, el.h); continue; }
+    if (el.type === 'image') { const im = await new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = el.preview; }); if (im) { x.save(); if (el.rot === 180) { x.translate(2 * el.x + el.w, 2 * el.y + el.h); x.rotate(Math.PI); } x.drawImage(im, el.x, el.y, el.w, el.h); x.restore(); } continue; }
     if (el.clip) { x.save(); x.beginPath(); x.rect(el.clip.x, el.clip.y, el.clip.w, el.clip.h); x.clip(); }
     for (const p of primsOf(el)) if (p.fill && p.cmds.length) { x.fillStyle = viewHex(p.fill); x.fill(new Path2D(Engine.toD(p.cmds)), p.eo ? 'evenodd' : 'nonzero'); }
     if (el.clip) x.restore();
@@ -1414,7 +1420,7 @@ $('bPng').onclick = async () => {
   x.setTransform(k, 0, 0, k, -(b.x0 - m) * k, -(b.y0 - m) * k);
   for (const el of S.els) {
     if (el.hidden) continue;
-    if (el.type === 'image') { const im = await new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = el.preview; }); if (im) x.drawImage(im, el.x, el.y, el.w, el.h); continue; }
+    if (el.type === 'image') { const im = await new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = el.preview; }); if (im) { x.save(); if (el.rot === 180) { x.translate(2 * el.x + el.w, 2 * el.y + el.h); x.rotate(Math.PI); } x.drawImage(im, el.x, el.y, el.w, el.h); x.restore(); } continue; }
     if (el.clip) { x.save(); x.beginPath(); x.rect(el.clip.x, el.clip.y, el.clip.w, el.clip.h); x.clip(); }
     for (const p of primsOf(el)) if (p.fill && p.cmds.length) { x.fillStyle = viewHex(p.fill); x.fill(new Path2D(Engine.toD(p.cmds)), p.eo ? 'evenodd' : 'nonzero'); }
     if (el.clip) x.restore();
