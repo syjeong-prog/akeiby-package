@@ -157,14 +157,14 @@
         for (let e = st + 1; e <= N; e++) {
           const nat = P[e] - P[st] + (e - st - 1) * track / 1000, gaps = Math.max(1, e - st - 1), d = (W - nat) / gaps * 1000;
           if (d < -tight - 1e-6) break;
-          const c0 = d < 0 && tight ? (d / tight) ** 2 : 0;
+          const c0 = d < 0 ? (d / Math.min(38, tight)) ** 2 : 0;
           if (e === N) {   // 마지막 줄: 채우지 않음. 낱말 하나만 달랑 남는 줄은 피함
             const cost = node.cost + c0 + (k && nat < W * 0.22 ? 3 : 0);
             if (!best || cost < best.cost) best = { cost, at: e, prev: { at: st, node } };
             continue;
           }
           const pen = BP[e - 1]; if (pen === null) continue;
-          const cost = node.cost + 0.05 + pen + (d > 0 ? (d / 8) ** 2 : c0), to = A[e].sp ? e + 1 : e, old = next.get(to);
+          const cost = node.cost + 0.05 + pen + (d > 0 ? (d / 14) ** 2 : c0), to = A[e].sp ? e + 1 : e, old = next.get(to);
           if (!old || cost < old.cost) next.set(to, { cost, end: e, prev: { at: st, node } });
         }
       }
@@ -350,7 +350,7 @@
     const ncol = el.cols || 1, gut = el.gutter || 5, cw0 = (el.w - gut * (ncol - 1)) / ncol, C = [];
     for (let c = 0; c < ncol; c++) C.push({ x: el.x + c * (cw0 + gut), y: el.y, w: cw0, h: el.h, fill: el.fill });
     for (const m of el.more || []) C.push({ x: el.x + m.dx, y: el.y + m.dy, w: m.w, h: m.h, fill: m.fill || el.fill });
-    const base = el.track || 0, tight = Math.max(0, Math.min(38, base + 80));   // 자간 자동 맞춤: 정한 자간에서 최대 38까지, -80보다 좁히지는 않음
+    const base = el.track || 0, tight = Math.max(0, Math.min(60, base + 80));   // 자간 자동 맞춤: 정한 자간에서 최대 60까지(38을 넘으면 되도록 피함), -80보다 좁히지는 않음
     const lh = size * (el.lh || 1.45), RL = el.rules, av = (el.avoid || []).map(a => ({ x: el.x + a.dx, y: el.y + a.dy, w: a.w, h: a.h }));
     // (col, y)부터 한 줄이 들어갈 첫 자리. 더 없으면 null
     const slotAt = (col, y) => {
@@ -405,7 +405,12 @@
         if (fit) {
           const n = ln.reduce((t, r) => t + Array.from(r.t).length, 0), nsp = ln.reduce((t, r) => t + (r.t.match(/ /g) || []).length, 0), free = s.w - lineWidth(ln, sz, trk) + trk / 1000 * sz;
           if (free < 0 && n > 1) tr = trk + free / (n - 1) / sz * 1000;   // 넘치는 만큼 자간을 좁힘
-          else if (free > 0 && li < lines.length - 1 && nsp) ws = Math.min(free / nsp, sz * 0.25);   // 남는 자투리만 띄어쓰기에 조금
+          else if (free > 0 && n > 1 && li < lines.length - 1) {   // 남는 폭은 띄어쓰기에 몰지 않고 글자 사이에 고르게 나눔 (좁은 옆면 칸도 오른쪽 끝이 맞음)
+            // 글자 사이 0.08em까지 → 그래도 남으면(긴 영어 낱말 앞 등) 띄어쓰기 0.25em까지 → 마지막으로 글자 사이 0.16em까지
+            const g = n - 1; let up = Math.min(free / g, sz * 0.08);
+            if (nsp) ws = Math.min(Math.max(0, free - up * g) / nsp, sz * 0.25);
+            up = Math.min((free - ws * nsp) / g, sz * 0.16); tr = trk + up / sz * 1000;
+          }
         } else if (MW && li < lines.length - 1) { const nsp = ln.reduce((n, r) => n + (r.t.match(/ /g) || []).length, 0), free = s.w - lineWidth(ln, sz, trk); if (nsp && free > 0) ws = Math.min(free / nsp, sz * 1.2); }
         lastBase = C[s.col].y + s.y + sz * 0.88; col = s.col; y = s.y + lh;
         out.push({ col, x: s.x, y: lastBase, line: ln, size: sz, fill: C[col].fill, track: tr, ws });
@@ -422,7 +427,7 @@
   }
   // returns {ok, lines:[{col, y, x, line}], size, used}
   function flowLayout(el, size) {
-    if (el.wrap) return flowLayoutWrap(el, size);
+    if (el.wrap || el.fit === true) return flowLayoutWrap(el, size);   // 자간 자동 맞춤도 같은 배치를 씀 (피할 자리는 wrap일 때만 있음)
     const ncol = el.cols || 1, gut = el.gutter || 5;
     const cw0 = (el.w - gut * (ncol - 1)) / ncol;
     // 칸 목록: 본 칸(여러 단) + 이어지는 칸(el.more: 본 칸 기준 dx/dy, 다른 면으로 이어짐)
