@@ -110,7 +110,7 @@ async function setDie(name, bytes, auto) {
     $('empty').style.display = 'none'; $('tools').hidden = false; $('zoomui').hidden = false;
     ['bAuto', 'bSync', 'bPdf', 'bAi', 'bPng', 'bSave'].forEach(i => $(i).disabled = false);
     fit();
-    if (auto) { autoLayout(); toast('칼선에 맞춰 자동 배치했어요 (되돌리기: ↶)', 3500); }
+    if (auto) { autoLayout(); toast(S.a.warn && S.a.warn.scaled ? `칼선이 실제 크기의 ${Math.round(100 / S.a.warn.scaled)}%로 줄어 있어요. 100% 크기로 다시 저장해 넣어 주세요` : '칼선에 맞춰 자동 배치했어요 (되돌리기: ↶)', S.a.warn && S.a.warn.scaled ? 7000 : 3500); }
     else render();
   } catch (e) { $('dieInfo').innerHTML = '<div class="warn">칼선을 읽지 못했어요: ' + esc(e.message) + '</div>'; }
 }
@@ -118,7 +118,7 @@ const ROLES = { front: '앞면', back: '뒷면', left: '왼쪽 옆면', right: '
 function dieInfo() {
   const a = S.a;
   let h = `<div class="ok"><b>${esc(S.file.name)}</b><br>${a.magMode ? 'M100 칼선 인식 · ' : ''}실측 W ${a.W.toFixed(1)} × D ${a.D.toFixed(1)} × H ${a.H.toFixed(1)} mm · 뚜껑 ${a.lid ? ROLES[a.lid.on] + '에 붙음' : '없음'} · 바닥 ${a.bottom ? ROLES[a.bottom.on] + '에 붙음' : '없음'}</div>`;
-  for (const w of a.warn || []) h += `<div class="warn">${esc(w)} — 칼선 실측값으로 작업해요. 칼선이 맞는지 확인해 주세요.</div>`;
+  for (const w of a.warn || []) h += `<div class="warn">${esc(w)}${a.warn.scaled ? '' : ' — 칼선 실측값으로 작업해요. 칼선이 맞는지 확인해 주세요.'}</div>`;
   h += '<table class="roles">' + a.cols.map((c, i) => `<tr><td>${c.w.toFixed(1)}mm 면</td><td><select data-col="${i}">${Object.entries(ROLES).map(([k, v]) => `<option value="${k}"${c.role === k ? ' selected' : ''}>${v}</option>`).join('')}</select></td></tr>`).join('') + '</table><p class="note">면 역할이 틀리면 고른 뒤 ‘자동 배치’를 다시 누르세요.</p>';
   // 안전 여백: 비우면 자동(상자 크기에 비례). 숫자를 넣으면 그 값으로
   const dS = Engine.safe({ ...a, safeOv: null }, BRAND), ov = S.safeOv || {};
@@ -127,19 +127,32 @@ function dieInfo() {
   h += `<div class="mg"><b>안전 여백 mm</b> <span class="note">(비우면 자동 · 처음엔 자동)</span>
     <div class="mgrow"><label class="mgf mgall">전체 면 · 모든 방향 한 번에<input type="number" step="0.5" min="0" data-mgall value="${same != null ? same : ''}" placeholder="자동"></label></div>
     <div class="mgrow">${mf('v', '위아래', dS.v.toFixed(1))}${mf('h', '양옆', dS.h.toFixed(1))}${a.lid || a.bottom ? mf('f', '뚜껑·바닥 판', dS.v.toFixed(1)) : ''}</div>
+    <details class="mgface"${ov.faces ? ' open' : ''}><summary>면마다 따로 정하기</summary>${a.cols.filter(c => c.role !== 'glue').map(c => { const fo = (ov.faces || {})[c.role] || {}, d = faceSafe(c.role), gs = Engine.safe(a, BRAND); return `<div class="mgrow"><span class="mgname">${ROLES[c.role]}</span><label class="mgf">위아래<input type="number" step="0.5" min="0" data-mgface="${c.role}" data-k="v" value="${fo.v != null ? fo.v : ''}" placeholder="${gs.v.toFixed(1)}"></label><label class="mgf">양옆<input type="number" step="0.5" min="0" data-mgface="${c.role}" data-k="h" value="${fo.h != null ? fo.h : ''}" placeholder="${gs.h.toFixed(1)}"></label></div>`; }).join('')}<p class="note">비우면 위의 전체 값을 따라요. 바꾸면 그 면의 요소가 바로 새 여백에 맞춰 움직여요.</p></details>
     <div class="row" style="margin-top:6px"><button class="btn alt" data-mgreset>자동으로 되돌리기</button><button class="btn" data-mgapply>이 여백으로 자동 배치</button></div></div>`;
   $('dieInfo').innerHTML = h;
   $('dieInfo').querySelectorAll('select').forEach(s => s.onchange = () => { S.a.cols[+s.dataset.col].role = s.value; });
-  const mgSet = o => { S.safeOv = o && Object.keys(o).length ? o : null; S.a.safeOv = S.safeOv; render(); save(); dieInfo(); };
+  const mgSet = o => {
+    snap(); const before = S.a.cols.map(c => faceZone(c));
+    if (o && o.faces) { for (const k of Object.keys(o.faces)) if (!Object.keys(o.faces[k]).length) delete o.faces[k]; if (!Object.keys(o.faces).length) delete o.faces; }
+    S.safeOv = o && Object.keys(o).length ? o : null; S.a.safeOv = S.safeOv;
+    S.a.cols.forEach((c, i) => shiftFace(c, before[i], faceZone(c)));
+    render(); save(); dieInfo();
+  };
   const allIn = $('dieInfo').querySelector('[data-mgall]');
-  if (allIn) allIn.onchange = () => { const t = allIn.value.trim(); if (t === '') return mgSet(null); const v = Math.max(0, parseFloat(t) || 0); mgSet({ v, h: v, ...(a.lid || a.bottom ? { f: v } : {}) }); toast(`모든 면 여백을 ${v}mm로 정했어요. ‘이 여백으로 자동 배치’를 누르면 다시 앉혀요`, 4500); };
+  if (allIn) allIn.onchange = () => { const t = allIn.value.trim(); if (t === '') return mgSet(null); const v = Math.max(0, parseFloat(t) || 0); mgSet({ v, h: v, ...(a.lid || a.bottom ? { f: v } : {}) });   /* 전체 한 번에 = 면별 값도 지움 */ toast(`모든 면 여백을 ${v}mm로 정했어요. ‘이 여백으로 자동 배치’를 누르면 다시 앉혀요`, 4500); };
   const rs = $('dieInfo').querySelector('[data-mgreset]'); if (rs) rs.onclick = () => { mgSet(null); toast('여백을 자동(처음 값)으로 되돌렸어요'); };
   const ap = $('dieInfo').querySelector('[data-mgapply]'); if (ap) ap.onclick = () => autoLayout();
+  $('dieInfo').querySelectorAll('[data-mgface]').forEach(inp => inp.onchange = () => {
+    const o = JSON.parse(JSON.stringify(S.safeOv || {})), r = inp.dataset.mgface, k = inp.dataset.k, v = inp.value.trim() === '' ? null : Math.max(0, parseFloat(inp.value) || 0);
+    o.faces = o.faces || {}; o.faces[r] = o.faces[r] || {};
+    if (v == null) delete o.faces[r][k]; else o.faces[r][k] = v;
+    mgSet(o); toast(`${ROLES[r]} 여백을 바꿨어요`);
+  });
   $('dieInfo').querySelectorAll('[data-mg]').forEach(inp => inp.onchange = () => {
     const o = { ...(S.safeOv || {}) }, v = inp.value.trim() === '' ? null : Math.max(0, parseFloat(inp.value) || 0);
     if (v == null) delete o[inp.dataset.mg]; else o[inp.dataset.mg] = v;
     mgSet(o);
-    toast('여백을 바꿨어요. ‘이 여백으로 자동 배치’를 누르면 다시 앉혀요', 4500);
+    toast('여백을 바꿨어요. 처음부터 다시 앉히려면 ‘이 여백으로 자동 배치’', 4500);
   });
 }
 
@@ -443,6 +456,7 @@ function autoLayout() {
   const keep = S.els.filter(e => e.type === 'image');   // uploaded marks survive a re-layout
   const conts = S.els.filter(e => e.type === 'cont');   // 사람이 만든 이어쓰기 칸도 유지
   S.els = Engine.buildTemplate(S.a, S.copy, BRAND);
+  if (S.safeOv && S.safeOv.faces) { const g = Engine.safe(S.a, BRAND); for (const c of S.a.cols) if (S.safeOv.faces[c.role]) shiftFace(c, faceZone(c, g), faceZone(c)); }
   for (const im of keep) { const at = S.els.find(e => e.role === im.role); if (at) { const b = Engine.elBox(at, BRAND); im.x = b.x; im.y = b.y + b.h - im.h; S.els = S.els.filter(e => e !== at); } S.els.push(im); }
   S.els.push(...conts);
   setSel([]); render(); inspector(); save();
@@ -497,11 +511,34 @@ function primsOf(el) {
   PC.set(el.id, { key, p, meta: { _w: el._w, _h: el._h, _overflow: el._overflow } });
   return p;
 }
+// 면마다 따로 정한 여백(S.safeOv.faces[role] = {v, h}). 없으면 전체 값
+function faceSafe(role) {
+  const g = Engine.safe(S.a, BRAND), f = (S.safeOv && S.safeOv.faces && S.safeOv.faces[role]) || {};
+  return { v: f.v != null ? f.v : g.v, h: f.h != null ? f.h : g.h };
+}
+function faceZone(c, m) { const a = S.a, q = m || faceSafe(c.role); return { x0: c.x0 + q.h, y0: a.top + q.v, x1: c.x1 - q.h, y1: a.bot - q.v, role: c.role }; }
+// 여백이 바뀐 면의 요소를 새 안전 영역에 맞춰 옮김: 위쪽 요소는 위 여백만큼, 아래쪽은 아래 여백만큼, 폭을 채운 글 상자는 폭도 같이 바뀜
+function shiftFace(c, oz, nz) {
+  const a = S.a, dx0 = nz.x0 - oz.x0, dx1 = nz.x1 - oz.x1, dy0 = nz.y0 - oz.y0, dy1 = nz.y1 - oz.y1;
+  if (![dx0, dx1, dy0, dy1].some(d => Math.abs(d) > 0.01)) return;
+  const ow = oz.x1 - oz.x0, oh = oz.y1 - oz.y0;
+  for (const el of S.els) {
+    if (freeEl(el) || el.type === 'cont') continue;
+    primsOf(el); const b = Engine.elBox(el, BRAND), cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+    if (cx < c.x0 || cx > c.x1 || cy < a.top || cy > a.bot) continue;
+    const box = el.type === 'flow' || (el.type === 'text' && el.w);
+    if (box && Math.max(b.w, el.w || 0) > ow * 0.6) { el.x += dx0; el.w = Math.max(5, el.w + dx1 - dx0); }
+    else { const t = (cx - oz.x0) / (ow || 1), d = t < 0.35 ? dx0 : t > 0.65 ? dx1 : (dx0 + dx1) / 2; el.x += d; }
+    if (el.after) continue;   // 위 요소를 따라 붙는 글은 render에서 자리 잡음
+    if (el.type === 'flow' && b.h > oh * 0.6) { el.y += dy0; el.h = Math.max(5, el.h + dy1 - dy0); }
+    else el.y += (cy - oz.y0) < oh / 2 ? dy0 : dy1;
+  }
+}
 // 안전 영역: 각 면 위아래 11mm, 양옆 8mm 안쪽만
 function zones() {
   const a = S.a; if (!a) return [];
   const { v: SAFE_V, h: SAFE_H } = Engine.safe(a, BRAND);
-  const Z = a.cols.map(c => ({ x0: c.x0 + SAFE_H, y0: a.top + SAFE_V, x1: c.x1 - SAFE_H, y1: a.bot - SAFE_V }));
+  const Z = a.cols.map(c => faceZone(c));
   const F = S.safeOv && S.safeOv.f != null ? S.safeOv.f : null;   // 뚜껑·바닥 판 여백(직접 정했을 때)
   for (const z of [a.lid, a.bottom]) if (z) Z.push({ x0: z.x0 + (F ?? SAFE_H), y0: z.y0 + (F ?? SAFE_V), x1: z.x1 - (F ?? SAFE_H), y1: z.y1 - (F ?? SAFE_V), bottom: z === a.bottom });
   const tf = Engine.topFlapZone(a); if (tf) Z.push(tf);

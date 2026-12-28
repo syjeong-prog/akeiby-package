@@ -8,18 +8,19 @@ async function readDieline(pdfjsLib,data){
   const ops=await page.getOperatorList();
   const O=pdfjsLib.OPS;
   let ctm=vp.transform.slice();   // pdf -> viewport(top-left, pt)
-  const stack=[];let col='#000000',dash=false;
+  const stack=[];let col='#000000',dash=false,fcol='#000000';const fills=[];
   const segs=[];let cur=[];
   const mul=(m,n)=>[m[0]*n[0]+m[2]*n[1],m[1]*n[0]+m[3]*n[1],m[0]*n[2]+m[2]*n[3],m[1]*n[2]+m[3]*n[3],m[0]*n[4]+m[2]*n[5]+m[4],m[1]*n[4]+m[3]*n[5]+m[5]];
   const ap=(x,y)=>[(ctm[0]*x+ctm[2]*y+ctm[4])*PT,(ctm[1]*x+ctm[3]*y+ctm[5])*PT];
   const hex=a=>{ if(typeof a[0]==='string') return a[0]; const h=v=>('0'+Math.round(v).toString(16)).slice(-2); return '#'+h(a[0])+h(a[1])+h(a[2]); };
   for(let i=0;i<ops.fnArray.length;i++){
     const fn=ops.fnArray[i],a=ops.argsArray[i];
-    if(fn===O.save) stack.push([ctm.slice(),col,dash]);
-    else if(fn===O.restore){const s=stack.pop(); if(s){ctm=s[0];col=s[1];dash=s[2];}}
+    if(fn===O.save) stack.push([ctm.slice(),col,dash,fcol]);
+    else if(fn===O.restore){const s=stack.pop(); if(s){ctm=s[0];col=s[1];dash=s[2];fcol=s[3];}}
     else if(fn===O.setDash) dash=!!(a[0]&&a[0].length&&a[0].some(v=>v>0));
     else if(fn===O.transform) ctm=mul(ctm,a);
     else if(fn===O.setStrokeRGBColor) col=hex(a);
+    else if(fn===O.setFillRGBColor) fcol=hex(a);
     else if(fn===O.constructPath){
       const sub=a[0],ar=a[1];let k=0;let p0=null,st=null;
       for(const s of sub){
@@ -33,7 +34,32 @@ async function readDieline(pdfjsLib,data){
       }
     }
     else if(fn===O.stroke||fn===O.closeStroke||fn===O.fillStroke||fn===O.eoFillStroke||fn===O.closeFillStroke||fn===O.closeEOFillStroke){ for(const s of cur){s.col=col;s.dash=dash;segs.push(s);} cur=[]; }
-    else if(fn===O.endPath||fn===O.fill||fn===O.eoFill){cur=[];}
+    else if(fn===O.fill||fn===O.eoFill){ if(cur.length) fills.push({segs:cur,col:fcol}); cur=[]; }
+    else if(fn===O.endPath){cur=[];}
+  }
+  // 일러스트레이터에서 '선 윤곽선 만들기'를 한 칼선: 선이 아니라 가는 면(fill)으로 들어옴 → 다시 선으로 바꿈
+  if(segs.length<8&&fills.length>=8) for(const f of fills){
+    const pts=f.segs.flatMap(s=>s.p);
+    const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]);
+    const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys),w=x1-x0,h=y1-y0;
+    if(Math.max(w,h)>1.2&&Math.min(w,h)<0.8){   // 가는 막대 하나 = 직선 하나 (가운데 선)
+      const p=w>h?[[x0,(y0+y1)/2],[x1,(y0+y1)/2]]:[[(x0+x1)/2,y0],[(x0+x1)/2,y1]];
+      segs.push({t:'L',p,col:f.col,dash:false,outl:true});
+    } else {   // 윤곽선 테두리: 같은 선의 양쪽 테두리(가로·세로 직선 쌍)는 가운데 선 하나로, 짧은 끝마무리 조각은 버림
+      const ss=f.segs.filter(s=>Math.hypot(s.p[s.p.length-1][0]-s.p[0][0],s.p[s.p.length-1][1]-s.p[0][1])>0.6);
+      const ax=s=>s.t!=='L'?null:Math.abs(s.p[0][0]-s.p[1][0])<0.05?'v':Math.abs(s.p[0][1]-s.p[1][1])<0.05?'h':null;
+      const used=new Set();
+      for(let i=0;i<ss.length;i++){ if(used.has(i)) continue; const s=ss[i],k=ax(s);
+        if(k){ const c=k==='v'?0:1,o=1-c, lo=Math.min(s.p[0][o],s.p[1][o]),hi=Math.max(s.p[0][o],s.p[1][o]);
+          let best=-1;
+          for(let j=i+1;j<ss.length;j++){ if(used.has(j)||ax(ss[j])!==k) continue; const t=ss[j],off=Math.abs(t.p[0][c]-s.p[0][c]),l2=Math.min(t.p[0][o],t.p[1][o]),h2=Math.max(t.p[0][o],t.p[1][o]);
+            if(off>0.02&&off<0.8&&Math.min(hi,h2)-Math.max(lo,l2)>Math.min(hi-lo,h2-l2)*0.6){best=j;break;} }
+          if(best>=0){ const t=ss[best]; used.add(best); const m=(s.p[0][c]+t.p[0][c])/2, l2=Math.min(lo,t.p[0][o],t.p[1][o]), h2=Math.max(hi,t.p[0][o],t.p[1][o]);
+            const P=(u,v)=>c===0?[u,v]:[v,u]; segs.push({t:'L',p:[P(m,l2),P(m,h2)],col:f.col,dash:false,outl:true}); continue; }
+        }
+        segs.push({...s,col:f.col,dash:false,outl:true});
+      }
+    }
   }
   return {pageW:vp.width*PT,pageH:vp.height*PT,segs};
 }
@@ -104,6 +130,8 @@ function analyze(g0,hint){
   const Wd=ws[0];
   let Dd=(cols.map(c=>c.w).filter(w=>w<Wd*0.9).sort((a,b)=>b-a)[0]||Wd);
   const warn=[];if(hint){for(const [k,v] of [['W',Wd],['D',Dd],['H',H]]){if(Math.abs(hint[k]-v)>2)warn.push(`파일명 ${k}=${hint[k]}mm, 칼선 실측 ${v.toFixed(1)}mm`);}}
+    if(hint){ const rs=[hint.W/Wd,hint.D/Dd,hint.H/H], r=rs.reduce((p,q)=>p+q)/3;
+    if(Math.abs(r-1)>0.08&&rs.every(x=>Math.abs(x/r-1)<0.05)){ warn.length=0; warn.push(`칼선이 실제 크기의 ${Math.round(100/r)}%로 줄어서 저장돼 있어요 (파일명 ${hint.W}×${hint.D}×${hint.H}mm, 칼선 ${Wd.toFixed(1)}×${Dd.toFixed(1)}×${H.toFixed(1)}mm). 일러스트에서 대지를 키워 100% 크기로 다시 저장해 넣어 주세요. 이대로 내보내면 인쇄 파일도 줄어든 크기로 나와요`); warn.scaled=r; }}
   for(const c of cols){c.kind=Math.abs(c.w-Wd)<3?'W':Math.abs(c.w-Dd)<3?'D':'other';}
   // flaps above/below: geometry in column x-range beyond body
   for(const c of cols){
@@ -140,7 +168,7 @@ function analyze(g0,hint){
   return {segs:g.segs,magMode,warn,W:Wd,D:Dd,H,top,bot,cols,lid,bottom,bbox,pageW:g.pageW,pageH:g.pageH};
 }
 function median(a){const s=a.slice().sort((x,y)=>x-y);return s.length?s[Math.floor(s.length/2)]:0;}
-function dimsFromName(n){const m=/(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)\s*mm/i.exec(n||'');return m?{W:+m[1],D:+m[2],H:+m[3]}:null;}
+function dimsFromName(n){const m=/(\d+(?:\.\d+)?)\s*[x×*_\-]\s*(\d+(?:\.\d+)?)\s*[x×*_\-]\s*(\d+(?:\.\d+)?)\s*mm/i.exec(n||'');return m?{W:+m[1],D:+m[2],H:+m[3]}:null;}
 const api={readDieline,analyze,dimsFromName,isRed,isMag};
 if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
 })(this);
