@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>용기 도면 자동 작업기</title>
+<meta name="claude:search" content="용기 사진을 올리고 용량과 필수사항을 넣으면 제조사에 보낼 금형 견적 도면 4장을 자동으로 만드는 작업 도구입니다. 사진 위의 점을 끌어 비율을 맞추면 용량에 맞는 치수가 계산되고, 조립도와 본체, 캡, 금형 개념도를 바로 본 뒤 일러스트 .ai와 PDF로 받습니다. 병 도면 생성기, 패키지 도면 자동화와 비슷한 도구입니다.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f3f4f8,#14161d);--panel:light-dark(#fff,#1c1f28);--ink:light-dark(#141a33,#e9ebf3);--mute:light-dark(#5d6580,#9aa1b8);--line:light-dark(#dfe2ec,#2c3040);--field:light-dark(#f6f7fb,#232735);--brand:light-dark(#1f3a93,#4c6be0);--acc:#f2652a;--sh:0 1px 2px #0f172a0d,0 4px 14px #0f172a0f}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 Pretendard,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#app{display:grid;grid-template-rows:auto minmax(0,1fr);height:100%}
+header{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;padding:10px 18px;background:var(--panel);border-bottom:1px solid var(--line)}
+h1{font-size:16px;font-weight:800;margin:0;line-height:1.25}
+header small{display:block;font-size:12px;color:var(--mute)}
+.sp{flex:1}
+.hgrp{display:flex;gap:4px;background:var(--field);border:1px solid var(--line);border-radius:12px;padding:4px}
+.hgrp button{background:transparent;border:0;border-radius:9px;padding:6px 11px;min-height:36px;font-weight:600;font-size:13px}
+.hgrp button:hover{background:var(--panel);box-shadow:var(--sh)}
+.hgrp .pri{background:var(--brand);color:#fff;font-weight:700}.hgrp .pri:hover{background:var(--brand);filter:brightness(1.1)}
+#bBack{border:0;border-radius:12px;background:var(--brand);color:#fff;font-weight:700;min-height:44px;padding:8px 14px}
+button:disabled{opacity:.45;cursor:default}
+</style>
+<div id="app">
+<header>
+  <button id="bBack" hidden>← 단상자</button>
+  <div><h1>용기 도면 자동 작업기</h1><small>사진 + 용량 → 제조사용 도면 4장</small></div><span class="sp"></span>
+  <div class="hgrp"><button id="bUndo" disabled>되돌리기</button><button id="bNew">새 작업</button><button id="bOpen">열기</button><button id="bSave">저장</button></div>
+  <div class="hgrp"><button id="bPng">PNG</button><button id="bAi">일러스트 .ai</button><button id="bPdf" class="pri">도면 PDF</button></div>
+</header>
+<style>
+#main{display:grid;grid-template-columns:340px minmax(0,1fr);min-height:0}
+aside{overflow:auto;padding:12px 12px 40px}
+.step{background:var(--panel);border-radius:14px;box-shadow:var(--sh);padding:13px 15px 15px;margin-bottom:12px}
+.step h2{font-size:14.5px;font-weight:800;margin:0 0 10px;display:flex;align-items:center;gap:8px}
+.step h2 b{display:grid;place-items:center;width:24px;height:24px;border-radius:8px;background:var(--brand);color:#fff;font-size:12px}
+label{display:block;font-size:13px;color:var(--mute);margin:9px 0 3px}
+input:not([type=checkbox],[type=range]),select,textarea{width:100%;background:var(--field);border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-height:40px}
+textarea{resize:vertical;min-height:104px;line-height:1.5}
+input[type=range]{width:100%;accent-color:var(--brand);height:28px;margin:0}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
+.chk{display:flex;gap:8px;align-items:center;color:var(--ink);font-size:14px;margin:10px 0 0;min-height:28px;cursor:pointer}.chk input{width:18px;height:18px;accent-color:var(--brand);margin:0}
+.drop{width:100%;border:1.5px dashed color-mix(in srgb,var(--brand) 40%,var(--line));border-radius:14px;background:color-mix(in srgb,var(--brand) 5%,var(--panel));padding:16px 10px;text-align:center}
+.drop:hover,.drop.on{border-color:var(--brand);background:color-mix(in srgb,var(--brand) 11%,var(--panel))}.drop b{display:block}
+.note{font-size:13px;color:var(--mute);margin:6px 0 0}
+.btn{width:100%;min-height:42px;border:0;border-radius:10px;background:var(--brand);color:#fff;font-weight:700;margin-top:8px;padding:8px 12px}.btn.alt{background:var(--field);color:var(--ink);border:1px solid var(--line)}
+.read{font-size:13px;background:color-mix(in srgb,var(--brand) 10%,transparent);border-radius:10px;padding:7px 10px;margin-top:7px}
+.seg{display:grid;grid-template-columns:repeat(4,1fr);background:var(--field);border:1px solid var(--line);border-radius:10px;padding:3px;gap:2px}.seg button{border:0;background:transparent;border-radius:8px;min-height:36px;padding:4px 2px;font-size:13px;font-weight:600}.seg button[aria-pressed=true]{background:var(--brand);color:#fff}
+details summary{cursor:pointer;font-size:13px;color:var(--mute);padding:10px 0 0}
+output{float:right;color:var(--ink)}
+</style>
+<div id="main">
+<aside>
+  <section class="step"><h2><b>1</b>용기 사진</h2>
+    <button class="drop" id="drop"><b>사진을 끌어다 놓거나 눌러서 선택</b><span class="note">정면에서 찍은 사진일수록 정확해요</span></button><input type="file" id="fPhoto" accept="image/*" hidden>
+    <button class="btn" id="bScan" hidden>Claude로 사진 다시 읽기</button><p class="note" id="scanMsg" role="status"></p>
+  </section>
+  <section class="step"><h2><b>2</b>용량과 필수사항</h2>
+    <label for="fill">내용량 (ml)</label><input id="fill" type="number" min="1" max="5000" step="any" inputmode="decimal">
+    <label for="must">필수사항 (한 줄에 하나씩)</label><textarea id="must" placeholder="전체 높이 15cm 이하&#10;펌프는 잠금 기능 포함&#10;재질은 PET"></textarea>
+    <div class="read" id="read" hidden></div>
+    <label class="chk" for="low"><input type="checkbox" id="low">스프레이·마개를 최대한 낮게</label>
+    <details id="dSize"><summary>크기를 직접 정하기</summary><div class="row">
+      <div><label for="w">본체 폭 (mm)</label><input id="w" type="number" min="10" step="any" placeholder="자동"></div><div><label for="h">본체 높이 (mm)</label><input id="h" type="number" min="10" step="any" placeholder="자동"></div>
+      <div><label for="maxH">전체 높이 제한</label><input id="maxH" type="number" min="10" step="any" placeholder="없음"></div><div><label for="maxC">마개 높이 제한</label><input id="maxC" type="number" min="5" step="any" placeholder="없음"></div></div>
+      <label for="head">여유 용량 <output id="headO"></output></label><input id="head" type="range" min="6" max="30"></details>
+  </section>
+  <section class="step"><h2><b>3</b>본체 모양</h2>
+    <div class="seg" id="sec" role="group" aria-label="본체 단면"><button data-v="round">원형</button><button data-v="fluted">세로 볼륨</button><button data-v="oval">타원</button><button data-v="rounded_rect">사각</button></div>
+    <div id="oFl"><div class="row"><div><label for="count">볼륨 개수</label><input id="count" type="number" min="5" max="40"></div><div><label for="depth">골 깊이 <output id="depthO"></output></label><input id="depth" type="range" min="1" max="12" step=".2"></div></div><label class="chk" for="domed"><input type="checkbox" id="domed">볼륨 위쪽이 하나하나 둥글어요</label></div>
+    <div id="oDr"><label for="dr">두께 (폭 대비) <output id="drO"></output></label><input id="dr" type="range" min="25" max="100"></div>
+    <div id="oCr"><label for="cr">모서리 둥글기 <output id="crO"></output></label><input id="cr" type="range" min="2" max="48"></div>
+    <div class="row"><div><label for="rb">바닥 둥글기</label><input id="rb" type="range" min="0" max="24"></div><div id="oRs"><label for="rs">어깨 둥글기</label><input id="rs" type="range" min="0" max="24"></div></div>
+    <label class="chk" for="loop"><input type="checkbox" id="loop">키링 고리 (본체 일체형)</label>
+    <div id="oLp"><div class="row"><div><label for="hole">고리 구멍 (mm)</label><input id="hole" type="number" min="1.5" max="15" step=".1"></div></div><label class="chk" for="kr"><input type="checkbox" id="kr">체인과 링도 그리기</label></div>
+  </section>
+  <section class="step"><h2><b>4</b>마개와 캡</h2>
+    <div class="row"><div><label for="ct">마개 종류</label><select id="ct"><option value="mist">미스트 스프레이</option><option value="lotion">로션 펌프</option><option value="cap">돌림 캡</option><option value="dropper">스포이드</option><option value="trigger">분무기(트리거)</option></select></div><div><label for="neck">넥 규격</label><select id="neck"></select></div></div>
+    <label for="desc">마개 사양</label><input id="desc" placeholder="예: 백색, 토출량 0.10~0.15 ml">
+    <label class="chk" for="oc"><input type="checkbox" id="oc">마개를 덮는 캡이 있어요</label><label class="chk" for="tool"><input type="checkbox" id="tool">마개도 금형을 새로 만들어요</label>
+  </section>
+  <section class="step"><h2><b>5</b>재질과 도면 정보</h2>
+    <label for="name">품명</label><input id="name">
+    <div class="row"><div><label for="mat">재질</label><input id="mat" list="mats" placeholder="제조사 제안"><datalist id="mats"><option>PP<option>PET<option>PETG<option>HDPE<option>LDPE</datalist></div><div><label for="color">색</label><input id="color" placeholder="예: 반투명 유백"></div>
+    <div><label for="doc">도번</label><input id="doc"></div><div><label for="qty">예상 수량</label><input id="qty" placeholder="예: 초도 5,000개"></div></div>
+    <details><summary>성형 방식, 두께, 추가 주기</summary><label for="proc">본체 성형 방식</label><select id="proc"><option value="">재질에 맞춰 자동</option><option>압출 블로우</option><option>사출 블로우</option><option>PET 스트레치 블로우</option></select>
+    <div class="row"><div><label for="wall">살두께 (mm)</label><input id="wall" type="number" min=".5" max="4" step=".1"></div><div><label for="fin">면 처리</label><input id="fin"></div></div><label for="notes">추가 주기 (한 줄에 하나씩)</label><textarea id="notes" style="min-height:64px"></textarea></details>
+  </section>
+</aside>
+<style>
+#right{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;padding:12px 12px 12px 0;gap:10px}
+#tabs{display:flex;gap:4px;overflow-x:auto;padding:3px}
+#tabs button{flex:none;border:1px solid var(--line);background:var(--panel);border-radius:10px;min-height:38px;padding:6px 12px;font-weight:600;font-size:13px}
+#tabs button[aria-selected=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+#wrap{position:relative;border-radius:16px;overflow:hidden;border:1px solid var(--line);background:light-dark(#e6e8ef,#0f1117)}
+#stage{position:absolute;inset:0;overflow:auto;display:grid;padding:14px}
+#stage>*{margin:auto;display:block;flex:none}
+#sheet{box-shadow:0 6px 24px #0003}
+#ov{touch-action:none;border-radius:6px;user-select:none}
+#ov .hd{cursor:grab;fill:#fff;stroke-width:3}#ov .hit{fill:transparent;cursor:grab}
+#ov text{font-weight:700;paint-order:stroke;stroke:#fff;stroke-linejoin:round}
+#bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
+#tip{flex:1 1 100%;font-size:13px;color:var(--mute)}
+#addP{display:flex;gap:6px}#zoom{display:flex;gap:4px;margin-left:auto}
+#addP button,#zoom button{border:1px solid var(--line);background:var(--panel);border-radius:10px;min-height:38px;min-width:40px;padding:6px 12px;font-weight:600;font-size:13px}
+#res{background:var(--panel);border-radius:14px;box-shadow:var(--sh);padding:10px 14px;max-height:34vh;overflow:auto}
+#nums{display:flex;flex-wrap:wrap;gap:4px 22px;margin:0}#nums div{display:flex;gap:7px;align-items:baseline}#nums dt{color:var(--mute);font-size:13px}#nums dd{margin:0;font-weight:800;font-size:15px;font-variant-numeric:tabular-nums}
+#warn{list-style:none;margin:7px 0 0;padding:0;font-size:13px}#warn li{padding:6px 10px;border-radius:9px;margin-top:4px;background:light-dark(#fff3d6,#3a2f14);color:light-dark(#6d4700,#ffd98a)}#warn li.bad{background:light-dark(#fde8e5,#43201c);color:light-dark(#a3241a,#ffb4aa);font-weight:600}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:999px;padding:10px 18px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:92vw;z-index:9}#toast.on{opacity:1}
+#dlg{border:0;border-radius:16px;padding:20px;max-width:380px;background:var(--panel);color:var(--ink)}#dlg::backdrop{background:#0008}#dlg div{display:flex;gap:8px}#dlg p{margin:0 0 8px}
+@media(max-width:900px){#main{grid-template-columns:290px minmax(0,1fr)}header small{display:none}}
+@media(max-width:600px){body{overflow:auto}#app,html,body{height:auto}#main{grid-template-columns:minmax(0,1fr)}aside{overflow:visible;padding-bottom:0}#right{padding:0 12px 20px;grid-template-rows:auto auto 120vw auto}#res{max-height:none}}
+</style>
+<div id="right">
+  <div id="tabs" role="tablist"><button role="tab" data-t="0">사진 맞추기</button><button role="tab" data-t="1">1 조립도</button><button role="tab" data-t="2">2 본체</button><button role="tab" data-t="3">3 캡·마개</button><button role="tab" data-t="4">4 금형</button></div>
+  <div id="bar">
+    <div id="tip"><span></span></div>
+    <div id="addP"><button id="bAdd">폭 점 추가</button><button id="bDel">폭 점 빼기</button></div>
+    <div id="zoom"><button id="zO" aria-label="축소">−</button><button id="zF">맞춤</button><button id="zI" aria-label="확대">+</button></div>
+  </div>
+  <div id="wrap"><div id="stage"><svg id="ov" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="사진 위에서 용기 비율 맞추기"></svg><canvas id="sheet" hidden></canvas></div>
+</div>
+  <div id="res"><dl id="nums"></dl><ul id="warn"></ul></div>
+</div>
+</div>
+</div>
+<div id="toast" role="status"></div>
+<dialog id="dlg"><p><b>새로 시작할까요?</b></p><p>지금 사진과 입력한 내용이 지워져요. 필요하면 먼저 저장하세요.</p><div><button class="btn alt" id="dNo">취소</button><button class="btn" id="dYes">새로 시작</button></div></dialog>
+<input type="file" id="fOpen" accept=".json,application/json" hidden>
+<script src="clipper.js"></script>
+<script src="opentype.js"></script>
+<script src="geom.js"></script>
+<script src="sheets.js"></script>
+<script src="detect.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

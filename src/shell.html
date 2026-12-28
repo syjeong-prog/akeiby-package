@@ -5,7 +5,7 @@
 <script>try{if(sessionStorage.getItem('ak-start'))document.documentElement.classList.add('skiphome')}catch(e){}</script>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>단상자 인쇄파일 자동 작업기</title>
-<meta name="description" content="아케이바이 단상자 패키지를 칼선 PDF와 구글 슬라이드 문안으로 자동 배치하는 작업 도구입니다. 칼선을 올리고 슬라이드 링크와 번호를 넣으면 아케이라인 시안1 디자인이 앞면, 옆면, 뒷면, 뚜껑에 자동으로 앉고, 캔버스에서 요소를 끌어 옮기거나 문안을 고친 뒤 인쇄용 PDF와 미리보기 PNG로 저장합니다. 패키지 디자인 자동화, 다이라인 편집기와 비슷한 도구입니다.">
+<meta name="description" content="아케이바이 단상자 패키지를 칼선 PDF와 구글 슬라이드 문안으로 자동 배치하는 작업 도구입니다. 칼선을 올리고 슬라이드 링크와 번호를 넣으면 아케이라인 시안1 디자인이 앞면, 옆면, 뒷면, 뚜껑에 자동으로 앉고, 캔버스에서 요소를 끌어 옮기거나 문안을 고친 뒤 인쇄용 PDF와 미리보기 PNG로 저장합니다. 패키지 디자인 자동화, 다이라인 편집기와 비슷한 도구입니다. 금형 제작 화면에서는 용기 사진과 용량으로 제조사용 도면도 만듭니다.">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#f3f4f8,#14161d);--panel:light-dark(#ffffff,#1c1f28);--ink:light-dark(#141a33,#e9ebf3);--mute:light-dark(#5d6580,#9aa1b8);--line:light-dark(#dfe2ec,#2c3040);--navy:#1f3a93;--accent:#f2652a;--field:light-dark(#f6f7fb,#232735)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -46,6 +46,11 @@ html.skiphome #home{display:none !important}
 #home .hb button.soon{cursor:default;opacity:.6}
 #home .hb button.soon:hover{transform:none;box-shadow:0 6px 18px #0002}
 #home .hl{margin-top:22px;font-size:13px}
+#home #goMold{margin-top:18px;width:100%;min-height:76px;border:1.5px solid var(--line);border-radius:18px;background:var(--panel);color:var(--ink);display:flex;align-items:center;justify-content:center;gap:6px 14px;flex-wrap:wrap;padding:12px 18px;transition:transform .12s,box-shadow .12s;box-shadow:0 6px 18px #0001}
+#home #goMold:hover{transform:translateY(-2px);box-shadow:0 10px 26px #0002}
+#home #goMold:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+#home #goMold b{font-size:19px;font-weight:800}#home #goMold span{font-size:13.5px;color:var(--mute)}
+#moldF{position:fixed;inset:0;width:100%;height:100%;border:0;z-index:60;background:var(--bg);display:none}#moldF.on{display:block}
 @media(max-width:720px){#home .hb{grid-template-columns:1fr}#home .hb button{min-height:110px}}
 #brandSel small{font-weight:500;font-size:10px;opacity:.8}
 
@@ -207,6 +212,7 @@ input[type=text]:focus,input[type=number]:focus,select:focus,textarea:focus{outl
       <button data-b="simpleef" style="--c:#00843D"><b>SIMPLEEF</b><span>심플리프 · PANTONE 348 C · 1655 C</span></button>
       <button data-b="saloom" class="soon" style="--c:#8a8f9c" aria-disabled="true"><b>SALOOM</b><span>살룸 · 준비 중</span></button>
     </div>
+    <button id="goMold"><b>금형 제작</b><span>용기 사진과 용량을 넣으면 제조사에 보낼 도면을 만들어요</span></button>
   </div>
 </div>
 <div id="app">
@@ -214,6 +220,7 @@ input[type=text]:focus,input[type=number]:focus,select:focus,textarea:focus{outl
   <button id="brandNow" title="처음 화면에서 브랜드 바꾸기" aria-label="브랜드 바꾸기">AKEIBY</button>
   <div class="ttl"><h1 id="goHome" title="처음 화면으로">단상자 인쇄파일 자동 작업기</h1><span id="brandSub">AKEIBY_아케이라인_단상자_시안1 기준 · PANTONE 2736 C</span></div>
   <span class="sp"></span>
+  <div class="hgrp"><button class="ghost" id="bMold" title="용기 사진과 용량으로 제조사용 금형 도면 만들기">금형 제작</button></div>
   <div class="hgrp"><button class="ghost" id="bProj">작업 목록</button><button class="ghost" id="bOpen">열기</button><button class="ghost" id="bSave" disabled>저장</button></div>
   <div class="hgrp out"><button id="bPng" disabled>미리보기 PNG</button><button id="bAi" disabled title="일러스트레이터에서 바로 여는 .ai (PDF 호환)">일러스트 .ai</button><button id="bPdf" class="pri" disabled>인쇄용 PDF</button></div>
 </header>
