@@ -788,7 +788,7 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
       if (A[e].sp) return /\d/.test((A[e - 2] || {}).c || '') && A[e - 1].c === '.' ? 1 : 0;   // '3.' 만 줄 끝에 남지 않게
       const p = A[e - 1].c, n = A[e].c; if (A[e - 1].sp || CLOSE.test(n) || OPEN.test(p) || !(HAN.test(n) || HAN.test(p)) || /[A-Za-z0-9]/.test(p + n)) return null;
       const lone = !A[e - 2] || A[e - 2].sp || !A[e + 1] || A[e + 1].sp || CLOSE.test(A[e + 1].c);   // '제품/은'처럼 한 글자만 떨어지는 곳은 되도록 피함
-      return lone ? 2 : 0.8;
+      return lone ? 0.8 : 0.3;   // 낱말이 끊기는 것보다 자간이 벌어지는 것을 더 피함
     };
     const BP = []; for (let e = 1; e < N; e++) { const c = cut(e); BP.push(c === null && force && !A[e - 1].sp ? 400 : c); }   // force: 칸보다 긴 영어·숫자만 어쩔 수 없이 중간에서 나눔
     let cur = new Map([[0, { cost: 0, prev: null }]]), best = null;
@@ -987,12 +987,15 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
     }
     return out;
   }
+  // 뒷면 문안의 기본 자간: 직접 정하지 않았으면, 자간 자동 맞춤일 때 -50 (좁은 자간에서 시작해야 벌어지는 줄이 거의 없음)
+  const flowFit = el => el.justify !== false && (el.wrap ? el.fit !== false : el.fit === true);
+  const flowTrack = el => el.track != null ? el.track : flowFit(el) ? -50 : 0;
   // 바코드 등을 피해 흐르는 배치 (el.wrap): 줄마다 남은 폭을 재서 채움. 남은 폭이 너무 좁으면 그 아래로 내려감
   function flowLayoutWrap(el, size) {
     const ncol = el.cols || 1, gut = el.gutter || 5, cw0 = (el.w - gut * (ncol - 1)) / ncol, C = [];
     for (let c = 0; c < ncol; c++) C.push({ x: el.x + c * (cw0 + gut), y: el.y, w: cw0, h: el.h, fill: el.fill });
     for (const m of el.more || []) C.push({ x: el.x + m.dx, y: el.y + m.dy, w: m.w, h: m.h, fill: m.fill || el.fill });
-    const base = el.track || 0, tight = Math.max(0, Math.min(60, base + 80));   // 자간 자동 맞춤: 정한 자간에서 최대 60까지(38을 넘으면 되도록 피함), -80보다 좁히지는 않음
+    const base = flowTrack(el), tight = Math.max(0, Math.min(60, base + 100));   // 자간 자동 맞춤: 정한 자간에서 최대 60까지(38을 넘으면 되도록 피함), -100보다 좁히지는 않음
     const lh = size * (el.lh || 1.45), RL = el.rules, av = (el.avoid || []).map(a => ({ x: el.x + a.dx, y: el.y + a.dy, w: a.w, h: a.h }));
     // (col, y)부터 한 줄이 들어갈 첫 자리. 더 없으면 null
     const slotAt = (col, y) => {
@@ -1032,7 +1035,7 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
       if (!s0) { ok = false; break; }
       let slot, lines, trk, fit;
       const lay = () => {
-        slot = slotsFrom(s0); trk = el.track || 0; const wd = k => slot(k).w;
+        slot = slotsFrom(s0); trk = base; const wd = k => slot(k).w;
         fit = MW && el.fit !== false ? fitRuns(b.runs, sz, trk, wd, tight) : null;
         if (fit) { lines = fit; return; }
         lines = wrapRuns(b.runs, sz, trk, wd, 0, MW);
@@ -1046,11 +1049,16 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
         let ws = 0, tr = trk;
         if (fit) {
           const n = ln.reduce((t, r) => t + Array.from(r.t).length, 0), nsp = ln.reduce((t, r) => t + (r.t.match(/ /g) || []).length, 0), free = s.w - lineWidth(ln, sz, trk) + trk / 1000 * sz;
-          if (free < 0 && n > 1) tr = trk + free / (n - 1) / sz * 1000;   // 넘치는 만큼 자간을 좁힘
-          else if (free > 0 && n > 1 && li < lines.length - 1) {   // 남는 폭은 띄어쓰기에 몰지 않고 글자 사이에 고르게 나눔 (좁은 옆면 칸도 오른쪽 끝이 맞음)
-            // 글자 사이 0.08em까지 → 그래도 남으면(긴 영어 낱말 앞 등) 띄어쓰기 0.25em까지 → 마지막으로 글자 사이 0.16em까지
-            const g = n - 1; let up = Math.min(free / g, sz * 0.08);
-            if (nsp) ws = Math.min(Math.max(0, free - up * g) / nsp, sz * 0.25);
+          if (free < 0 && n > 1) {   // 넘치는 만큼 자간을 좁힘. -80보다 좁으면 글자끼리 닿으므로 나머지는 띄어쓰기를 조금(0.08em까지) 줄임
+            tr = trk + free / (n - 1) / sz * 1000;
+            const lim = Math.min(trk, -80);
+            if (tr < lim && nsp) { ws = Math.max((tr - lim) / 1000 * sz * (n - 1) / nsp, -sz * 0.08); tr = trk + (free - ws * nsp) / (n - 1) / sz * 1000; }
+          }
+          else if (free > 0 && n > 1 && li < lines.length - 1 && !/^\[[^\]]*\]\s*$/.test(ln.map(r => r.t).join(''))) {   // '[소비자상담실]'처럼 제목만 있는 줄은 벌리지 않음
+              // 남는 폭은 띄어쓰기에 몰지 않고 글자 사이에 고르게 나눔 (좁은 옆면 칸도 오른쪽 끝이 맞음)
+            // 글자 사이 0.05em까지 → 그래도 남으면(긴 영어 낱말 앞 등) 띄어쓰기 0.2em까지 → 마지막으로 글자 사이 0.16em까지
+            const g = n - 1; let up = Math.min(free / g, sz * 0.05);
+            if (nsp) ws = Math.min(Math.max(0, free - up * g) / nsp, sz * 0.2);
             up = Math.min((free - ws * nsp) / g, sz * 0.16); tr = trk + up / sz * 1000;
           }
         } else if (MW && li < lines.length - 1) { const nsp = ln.reduce((n, r) => n + (r.t.match(/ /g) || []).length, 0), free = s.w - lineWidth(ln, sz, trk); if (nsp && free > 0) ws = Math.min(free / nsp, sz * 1.2); }
@@ -1849,7 +1857,7 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
     return await doc.save();
   }
 
-  const api = { CS_DEFAULT, splitCS, flowAvoid, toggleBold, textLines, recKey, safe, topFlapZone, stripBrand, stack, ean13, pantoneChip, parseD, toD, xform, rectCmds, bboxOf, setFonts, runWidth, runCmds, wrapRuns, parseSlide, normQty, flowBlocks, flowLayout, fitFlow, prims, elBox, buildTemplate, exportPDF, PT };
+  const api = { flowTrack, CS_DEFAULT, splitCS, flowAvoid, toggleBold, textLines, recKey, safe, topFlapZone, stripBrand, stack, ean13, pantoneChip, parseD, toD, xform, rectCmds, bboxOf, setFonts, runWidth, runCmds, wrapRuns, parseSlide, normQty, flowBlocks, flowLayout, fitFlow, prims, elBox, buildTemplate, exportPDF, PT };
   if (typeof module !== 'undefined') module.exports = api; else root.Engine = api;
 })(this);
 
@@ -2858,7 +2866,7 @@ function inspector() {
   let h = `<h2 class="ih">${NAMES[kind]}${el.bind ? ' <span class="note">· 문안 연결됨</span>' : ''}</h2>`;
   if (el.type === 'text') h += `<label>내용</label><textarea data-k="text">${esc(el.text)}</textarea><label>글꼴</label><select data-k="font">${Object.entries(FONTS).map(([k, v]) => `<option value="${k}"${el.font === k ? ' selected' : ''}>${v}</option>`).join('')}</select>` + weightBar(el.font) + num('sizePt', el.size / 25.4 * 72, '크기 (pt)', 0.5) + `<label>정렬</label><select data-k="align">${[['left', '왼쪽'], ['center', '가운데'], ['right', '오른쪽']].map(([k, v]) => `<option value="${k}"${(el.align || 'left') === k ? ' selected' : ''}>${v}</option>`).join('')}</select>` + num('track', el.track || 0, '자간 (1/1000em · 음수 = 좁게)', 5) + num('lh', el.lh || 1.3, '행간 (글자 크기의 몇 배 · 기본 1.3)', 0.05) + num('w', el.w || 0, '줄바꿈 너비 mm (0 = 안 바꿈)');
   if (el.type === 'cont') { const fl = S.els.find(f => f.id === el.of); h += num('n', el.n || 1, '이어지는 순서 (1 = 뒷면 다음 첫 칸)', 1) + num('w', el.w, '너비 mm') + num('h', el.h, '높이 mm') + `<label>글자색</label>${sw('fill', el.fill || (fl && fl.fill) || 'navy')}<p class="note">뒷면 문안이 다 안 들어가면 넘친 내용이 순서대로 이 칸에 이어져요. 글자 크기·자간·행간은 뒷면 문안과 같아요. 칸 자체는 인쇄되지 않아요.${fl && fl._overflow ? ' <b>아직 넘쳐요 — 칸을 키우거나 하나 더 만들어 주세요.</b>' : ''}</p>`; }
-  if (el.type === 'flow') h += `<label>문안 <span class="note">## 제목 · 1. 항목 · [키] 값</span></label><textarea data-k="text" style="min-height:220px">${esc(el.text)}</textarea><div class="autoRow"><label class="chk"><input type="checkbox" data-k="auto"${el.auto ? ' checked' : ''}> 영역에 맞게 글자 크기 자동</label><button type="button" class="btn alt boldBtn" id="bBold" title="문안을 드래그한 뒤 누르면 굵게, 다시 누르면 원래대로 (Ctrl/⌘+B)"><b>B</b> 볼드</button></div><label class="chk"><input type="checkbox" data-k="wrap"${el.wrap ? ' checked' : ''}> 바코드·마크를 피해서 글자 채우기</label><label class="chk"><input type="checkbox" data-k="fit"${(el.wrap ? el.fit !== false : el.fit === true) ? ' checked' : ''}> 벌어지지 않게 줄마다 자간 자동 맞춤</label>` + num('sizePt', (el.size || 0) / 25.4 * 72, `크기 (pt) · 자동일 땐 ${el.floor != null ? (Math.round(el.floor * 72 / 25.4 * 10) / 10) : 6}pt까지만 줄어요 · 직접 넣으면 더 작게도 돼요` + (el.more && el.more.length ? ' · 넘치면 왼쪽 옆면으로 이어져요' : ''), 0.5) + num('track', el.track || 0, '자간 (1/1000em · 음수 = 좁게)', 5) + num('lh', el.lh || 1.45, '행간 (글자 크기의 몇 배 · 기본 1.45)', 0.05) + num('cols', el.cols || 1, '단 수', 1) + num('w', el.w, '너비 mm') + num('h', el.h, '높이 mm') + (el._overflow ? '<div class="warn">문안이 영역을 넘쳐요. 영역을 키우거나, ＋추가 › 이어쓰기 칸으로 넘친 내용을 다른 곳에 이어 주세요.</div>' : '');
+  if (el.type === 'flow') h += `<label>문안 <span class="note">## 제목 · 1. 항목 · [키] 값</span></label><textarea data-k="text" style="min-height:220px">${esc(el.text)}</textarea><div class="autoRow"><label class="chk"><input type="checkbox" data-k="auto"${el.auto ? ' checked' : ''}> 영역에 맞게 글자 크기 자동</label><button type="button" class="btn alt boldBtn" id="bBold" title="문안을 드래그한 뒤 누르면 굵게, 다시 누르면 원래대로 (Ctrl/⌘+B)"><b>B</b> 볼드</button></div><label class="chk"><input type="checkbox" data-k="wrap"${el.wrap ? ' checked' : ''}> 바코드·마크를 피해서 글자 채우기</label><label class="chk"><input type="checkbox" data-k="fit"${(el.wrap ? el.fit !== false : el.fit === true) ? ' checked' : ''}> 벌어지지 않게 줄마다 자간 자동 맞춤</label>` + num('sizePt', (el.size || 0) / 25.4 * 72, `크기 (pt) · 자동일 땐 ${el.floor != null ? (Math.round(el.floor * 72 / 25.4 * 10) / 10) : 6}pt까지만 줄어요 · 직접 넣으면 더 작게도 돼요` + (el.more && el.more.length ? ' · 넘치면 왼쪽 옆면으로 이어져요' : ''), 0.5) + num('track', Engine.flowTrack(el), '자간 (1/1000em · 음수 = 좁게)', 5) + num('lh', el.lh || 1.45, '행간 (글자 크기의 몇 배 · 기본 1.45)', 0.05) + num('cols', el.cols || 1, '단 수', 1) + num('w', el.w, '너비 mm') + num('h', el.h, '높이 mm') + (el._overflow ? '<div class="warn">문안이 영역을 넘쳐요. 영역을 키우거나, ＋추가 › 이어쓰기 칸으로 넘친 내용을 다른 곳에 이어 주세요.</div>' : '');
   if (el.type === 'logo') h += num('w', el.w, '로고 너비 mm');
   if (el.type === 'icon') h += `<label>아이콘</label><div class="icgrid">${Object.keys(BRAND.icons).map(n => `<button data-icon="${n}" class="${el.name === n ? 'on' : ''}" title="${n}">${iconSvg(n)}</button>`).join('')}</div>` + num('s', el.s, '크기 배율') + `<label>네이비 부분 색</label>${sw('map.navy', (el.map || {}).navy || 'navy')}<label>오렌지 부분 색</label>${sw('map.orange', (el.map || {}).orange || 'orange')}`;
   if (el.type === 'barcode') h += `<label>바코드 번호 (EAN-13)</label><input type="text" data-k="code" value="${esc(el.code || '')}" inputmode="numeric">` + num('scale', el.scale || 1, '배율 (1.0 = 37.3×25.9mm · 0.8 아래는 스캔이 안 될 수 있어요)', 0.05) + num('hk', el.hk || 1, '막대 높이 (1.0 = 100% · Shift+끌기로도 조절)', 0.05) + '<p class="note">인쇄소·유통사 기준 배율을 확인해 주세요. 바코드 파일이 따로 있으면 왼쪽 ‘바코드 파일 올리기’로 바꿀 수 있어요.</p>' + (S.a && S.a.bottom ? '<div class="row" style="margin-top:8px"><button class="btn alt" data-act="barBottom">바닥면으로 옮기기</button></div><p class="note">바닥 판 한가운데에 맞춰 넣어요. 바닥면 여백은 1단계 ‘안전 여백’의 뚜껑·바닥 칸에서 줄일 수 있어요. 인쇄소에 바닥 바코드가 되는지 꼭 확인해 주세요.</p>' : '');

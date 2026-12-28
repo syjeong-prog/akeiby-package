@@ -146,7 +146,7 @@
       if (A[e].sp) return /\d/.test((A[e - 2] || {}).c || '') && A[e - 1].c === '.' ? 1 : 0;   // '3.' 만 줄 끝에 남지 않게
       const p = A[e - 1].c, n = A[e].c; if (A[e - 1].sp || CLOSE.test(n) || OPEN.test(p) || !(HAN.test(n) || HAN.test(p)) || /[A-Za-z0-9]/.test(p + n)) return null;
       const lone = !A[e - 2] || A[e - 2].sp || !A[e + 1] || A[e + 1].sp || CLOSE.test(A[e + 1].c);   // '제품/은'처럼 한 글자만 떨어지는 곳은 되도록 피함
-      return lone ? 2 : 0.8;
+      return lone ? 0.8 : 0.3;   // 낱말이 끊기는 것보다 자간이 벌어지는 것을 더 피함
     };
     const BP = []; for (let e = 1; e < N; e++) { const c = cut(e); BP.push(c === null && force && !A[e - 1].sp ? 400 : c); }   // force: 칸보다 긴 영어·숫자만 어쩔 수 없이 중간에서 나눔
     let cur = new Map([[0, { cost: 0, prev: null }]]), best = null;
@@ -345,12 +345,15 @@
     }
     return out;
   }
+  // 뒷면 문안의 기본 자간: 직접 정하지 않았으면, 자간 자동 맞춤일 때 -50 (좁은 자간에서 시작해야 벌어지는 줄이 거의 없음)
+  const flowFit = el => el.justify !== false && (el.wrap ? el.fit !== false : el.fit === true);
+  const flowTrack = el => el.track != null ? el.track : flowFit(el) ? -50 : 0;
   // 바코드 등을 피해 흐르는 배치 (el.wrap): 줄마다 남은 폭을 재서 채움. 남은 폭이 너무 좁으면 그 아래로 내려감
   function flowLayoutWrap(el, size) {
     const ncol = el.cols || 1, gut = el.gutter || 5, cw0 = (el.w - gut * (ncol - 1)) / ncol, C = [];
     for (let c = 0; c < ncol; c++) C.push({ x: el.x + c * (cw0 + gut), y: el.y, w: cw0, h: el.h, fill: el.fill });
     for (const m of el.more || []) C.push({ x: el.x + m.dx, y: el.y + m.dy, w: m.w, h: m.h, fill: m.fill || el.fill });
-    const base = el.track || 0, tight = Math.max(0, Math.min(60, base + 80));   // 자간 자동 맞춤: 정한 자간에서 최대 60까지(38을 넘으면 되도록 피함), -80보다 좁히지는 않음
+    const base = flowTrack(el), tight = Math.max(0, Math.min(60, base + 100));   // 자간 자동 맞춤: 정한 자간에서 최대 60까지(38을 넘으면 되도록 피함), -100보다 좁히지는 않음
     const lh = size * (el.lh || 1.45), RL = el.rules, av = (el.avoid || []).map(a => ({ x: el.x + a.dx, y: el.y + a.dy, w: a.w, h: a.h }));
     // (col, y)부터 한 줄이 들어갈 첫 자리. 더 없으면 null
     const slotAt = (col, y) => {
@@ -390,7 +393,7 @@
       if (!s0) { ok = false; break; }
       let slot, lines, trk, fit;
       const lay = () => {
-        slot = slotsFrom(s0); trk = el.track || 0; const wd = k => slot(k).w;
+        slot = slotsFrom(s0); trk = base; const wd = k => slot(k).w;
         fit = MW && el.fit !== false ? fitRuns(b.runs, sz, trk, wd, tight) : null;
         if (fit) { lines = fit; return; }
         lines = wrapRuns(b.runs, sz, trk, wd, 0, MW);
@@ -404,11 +407,16 @@
         let ws = 0, tr = trk;
         if (fit) {
           const n = ln.reduce((t, r) => t + Array.from(r.t).length, 0), nsp = ln.reduce((t, r) => t + (r.t.match(/ /g) || []).length, 0), free = s.w - lineWidth(ln, sz, trk) + trk / 1000 * sz;
-          if (free < 0 && n > 1) tr = trk + free / (n - 1) / sz * 1000;   // 넘치는 만큼 자간을 좁힘
-          else if (free > 0 && n > 1 && li < lines.length - 1) {   // 남는 폭은 띄어쓰기에 몰지 않고 글자 사이에 고르게 나눔 (좁은 옆면 칸도 오른쪽 끝이 맞음)
-            // 글자 사이 0.08em까지 → 그래도 남으면(긴 영어 낱말 앞 등) 띄어쓰기 0.25em까지 → 마지막으로 글자 사이 0.16em까지
-            const g = n - 1; let up = Math.min(free / g, sz * 0.08);
-            if (nsp) ws = Math.min(Math.max(0, free - up * g) / nsp, sz * 0.25);
+          if (free < 0 && n > 1) {   // 넘치는 만큼 자간을 좁힘. -80보다 좁으면 글자끼리 닿으므로 나머지는 띄어쓰기를 조금(0.08em까지) 줄임
+            tr = trk + free / (n - 1) / sz * 1000;
+            const lim = Math.min(trk, -80);
+            if (tr < lim && nsp) { ws = Math.max((tr - lim) / 1000 * sz * (n - 1) / nsp, -sz * 0.08); tr = trk + (free - ws * nsp) / (n - 1) / sz * 1000; }
+          }
+          else if (free > 0 && n > 1 && li < lines.length - 1 && !/^\[[^\]]*\]\s*$/.test(ln.map(r => r.t).join(''))) {   // '[소비자상담실]'처럼 제목만 있는 줄은 벌리지 않음
+              // 남는 폭은 띄어쓰기에 몰지 않고 글자 사이에 고르게 나눔 (좁은 옆면 칸도 오른쪽 끝이 맞음)
+            // 글자 사이 0.05em까지 → 그래도 남으면(긴 영어 낱말 앞 등) 띄어쓰기 0.2em까지 → 마지막으로 글자 사이 0.16em까지
+            const g = n - 1; let up = Math.min(free / g, sz * 0.05);
+            if (nsp) ws = Math.min(Math.max(0, free - up * g) / nsp, sz * 0.2);
             up = Math.min((free - ws * nsp) / g, sz * 0.16); tr = trk + up / sz * 1000;
           }
         } else if (MW && li < lines.length - 1) { const nsp = ln.reduce((n, r) => n + (r.t.match(/ /g) || []).length, 0), free = s.w - lineWidth(ln, sz, trk); if (nsp && free > 0) ws = Math.min(free / nsp, sz * 1.2); }
@@ -1207,6 +1215,6 @@
     return await doc.save();
   }
 
-  const api = { CS_DEFAULT, splitCS, flowAvoid, toggleBold, textLines, recKey, safe, topFlapZone, stripBrand, stack, ean13, pantoneChip, parseD, toD, xform, rectCmds, bboxOf, setFonts, runWidth, runCmds, wrapRuns, parseSlide, normQty, flowBlocks, flowLayout, fitFlow, prims, elBox, buildTemplate, exportPDF, PT };
+  const api = { flowTrack, CS_DEFAULT, splitCS, flowAvoid, toggleBold, textLines, recKey, safe, topFlapZone, stripBrand, stack, ean13, pantoneChip, parseD, toD, xform, rectCmds, bboxOf, setFonts, runWidth, runCmds, wrapRuns, parseSlide, normQty, flowBlocks, flowLayout, fitFlow, prims, elBox, buildTemplate, exportPDF, PT };
   if (typeof module !== 'undefined') module.exports = api; else root.Engine = api;
 })(this);
