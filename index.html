@@ -877,7 +877,7 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
       const MW = el.justify !== false && b.kind !== 'head' ? sz * 0.5 : 0;
       let trk = el.track || 0, lines = wrapRuns(b.runs, sz, trk, C[col].w, 0, MW);
       // 한 줄을 살짝 넘치는 문장은 자간을 조금 더 좁혀 한 줄로 (el.squeeze: 가장 좁힐 자간)
-      if (lines.length === 2 && el.squeeze != null) { const l2 = wrapRuns(b.runs, sz, el.squeeze, C[col].w, 0, MW); if (l2.length === 1) { lines = l2; trk = el.squeeze; } }
+      if (lines.length === 2 && el.squeeze != null && el.squeeze < trk) { const l2 = wrapRuns(b.runs, sz, el.squeeze, C[col].w, 0, MW); if (l2.length === 1) { lines = l2; trk = el.squeeze; } }
       const before = b.kind === 'head' && !first && !RL ? size * 0.5 : 0;
       const need = before + lines.length * lh + (b.kind === 'head' ? lh : 0); // keep head with next line
       if (y + need > C[col].h + 1e-6 && !first) { nextCol(); if (!ok) break; if (Math.abs(C[col].w - C[col - 1].w) > 0.5) lines = wrapRuns(b.runs, sz, trk, C[col].w, 0, MW); }
@@ -913,7 +913,7 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
       for (let s = max; s >= min - 1e-6; s -= 0.04) { r = flowLayout(el, s); if (r.ok) { size = +s.toFixed(2); break; } r = null; }
       if (!r) { size = min; r = flowLayout(el, min); r.overflow = true; }
       el.size = size;
-    } else { r = flowLayout(el, size); if (!r.ok) r.overflow = true; }
+    } else { size = Math.max(0.35, el.size || max); r = flowLayout(el, size); if (!r.ok) r.overflow = true; }   // 직접 정한 크기: 최소 크기 제한 없이 그대로
     // balance columns: shortest column height that still fits
     if ((el.cols || 1) > 1 && !(el.more && el.more.length) && !r.overflow && el.balance !== false) {
       let lo = 0, hi = el.h;
@@ -2435,8 +2435,8 @@ function inspector() {
   if (!el) { box.innerHTML = '<p class="note">요소를 누르면 여기서 고칠 수 있어요.<br>· Shift(⇧)+클릭: 여러 개 선택 · 빈 곳 끌기: 범위 선택 · ⌘A: 전체 선택<br>· 화면 이동: 스페이스바+끌기 또는 오른쪽 버튼 끌기 · 휠: 확대/축소<br>· 방향키 0.5mm(⇧ 5mm) · Delete 삭제 · ⌘D 복제 · ⌘C/⌘V 복사·붙여넣기 · 글자 더블클릭 = 그 자리에서 고치기 · ⌘B 굵게 · ⌘G 그룹(⌥클릭으로 하나만) · ⌘Z 되돌리기<br>· 끌 때 면 가장자리·가운데와 다른 요소에 자석처럼 붙어요 (⌥를 누르면 끔)</p>'; return; }
   const kind = el.role === 'bg' ? 'bg' : el.role === 'chip' ? 'chip' : el.type;
   let h = `<h2 class="ih">${NAMES[kind]}${el.bind ? ' <span class="note">· 문안 연결됨</span>' : ''}</h2>`;
-  if (el.type === 'text') h += `<label>내용</label><textarea data-k="text">${esc(el.text)}</textarea><label>글꼴</label><select data-k="font">${Object.entries(FONTS).map(([k, v]) => `<option value="${k}"${el.font === k ? ' selected' : ''}>${v}</option>`).join('')}</select>` + weightBar(el.font) + num('sizePt', el.size / 25.4 * 72, '크기 (pt)', 0.5) + `<label>정렬</label><select data-k="align">${[['left', '왼쪽'], ['center', '가운데'], ['right', '오른쪽']].map(([k, v]) => `<option value="${k}"${(el.align || 'left') === k ? ' selected' : ''}>${v}</option>`).join('')}</select>` + num('track', el.track || 0, '자간 (1/1000em)', 10) + num('w', el.w || 0, '줄바꿈 너비 mm (0 = 안 바꿈)');
-  if (el.type === 'flow') h += `<label>문안 <span class="note">## 제목 · 1. 항목 · [키] 값</span></label><textarea data-k="text" style="min-height:220px">${esc(el.text)}</textarea><label class="chk"><input type="checkbox" data-k="auto"${el.auto ? ' checked' : ''}> 영역에 맞게 글자 크기 자동</label>` + num('sizePt', (el.size || 0) / 25.4 * 72, `크기 (pt) · ${el.floor != null ? (Math.round(el.floor * 72 / 25.4 * 10) / 10) : 6}pt 아래로는 안 내려가요` + (el.more && el.more.length ? ' · 넘치면 왼쪽 옆면으로 이어져요' : ''), 0.5) + num('cols', el.cols || 1, '단 수', 1) + num('w', el.w, '너비 mm') + num('h', el.h, '높이 mm') + (el._overflow ? '<div class="warn">문안이 영역을 넘쳐요. 영역을 키우거나 단 수를 바꿔 주세요.</div>' : '');
+  if (el.type === 'text') h += `<label>내용</label><textarea data-k="text">${esc(el.text)}</textarea><label>글꼴</label><select data-k="font">${Object.entries(FONTS).map(([k, v]) => `<option value="${k}"${el.font === k ? ' selected' : ''}>${v}</option>`).join('')}</select>` + weightBar(el.font) + num('sizePt', el.size / 25.4 * 72, '크기 (pt)', 0.5) + `<label>정렬</label><select data-k="align">${[['left', '왼쪽'], ['center', '가운데'], ['right', '오른쪽']].map(([k, v]) => `<option value="${k}"${(el.align || 'left') === k ? ' selected' : ''}>${v}</option>`).join('')}</select>` + num('track', el.track || 0, '자간 (1/1000em · 음수 = 좁게)', 5) + num('w', el.w || 0, '줄바꿈 너비 mm (0 = 안 바꿈)');
+  if (el.type === 'flow') h += `<label>문안 <span class="note">## 제목 · 1. 항목 · [키] 값</span></label><textarea data-k="text" style="min-height:220px">${esc(el.text)}</textarea><label class="chk"><input type="checkbox" data-k="auto"${el.auto ? ' checked' : ''}> 영역에 맞게 글자 크기 자동</label>` + num('sizePt', (el.size || 0) / 25.4 * 72, `크기 (pt) · 자동일 땐 ${el.floor != null ? (Math.round(el.floor * 72 / 25.4 * 10) / 10) : 6}pt까지만 줄어요 · 직접 넣으면 더 작게도 돼요` + (el.more && el.more.length ? ' · 넘치면 왼쪽 옆면으로 이어져요' : ''), 0.5) + num('track', el.track || 0, '자간 (1/1000em · 음수 = 좁게)', 5) + num('cols', el.cols || 1, '단 수', 1) + num('w', el.w, '너비 mm') + num('h', el.h, '높이 mm') + (el._overflow ? '<div class="warn">문안이 영역을 넘쳐요. 영역을 키우거나 단 수를 바꿔 주세요.</div>' : '');
   if (el.type === 'logo') h += num('w', el.w, '로고 너비 mm');
   if (el.type === 'icon') h += `<label>아이콘</label><div class="icgrid">${Object.keys(BRAND.icons).map(n => `<button data-icon="${n}" class="${el.name === n ? 'on' : ''}" title="${n}">${iconSvg(n)}</button>`).join('')}</div>` + num('s', el.s, '크기 배율') + `<label>네이비 부분 색</label>${sw('map.navy', (el.map || {}).navy || 'navy')}<label>오렌지 부분 색</label>${sw('map.orange', (el.map || {}).orange || 'orange')}`;
   if (el.type === 'barcode') h += `<label>바코드 번호 (EAN-13)</label><input type="text" data-k="code" value="${esc(el.code || '')}" inputmode="numeric">` + num('scale', el.scale || 1, '배율 (0.8~2.0, 1.0 = 37.3×25.9mm)', 0.05) + '<p class="note">인쇄소·유통사 기준 배율을 확인해 주세요. 바코드 파일이 따로 있으면 왼쪽 ‘바코드 파일 올리기’로 바꿀 수 있어요.</p>';
@@ -2459,7 +2459,7 @@ function inspector() {
     inp.addEventListener('focus', () => snap(), { once: true });
     inp.addEventListener(ev, () => {
       const k = inp.dataset.k; let v = inp.type === 'checkbox' ? inp.checked : inp.type === 'number' || k === 'rot' ? parseFloat(inp.value) || 0 : inp.value;
-      if (k === 'sizePt') { if (el.type === 'flow') { el.auto = false; const mn = el.floor != null ? Math.round(el.floor * 72 / 25.4 * 10) / 10 : 6; if (v < mn) { v = mn; toast(`뒷면 문안은 ${mn}pt 아래로 줄일 수 없어요`); } } setK(el, 'size', v * 25.4 / 72); render(); save(); if (ev === 'change') inspector(); return; }
+      if (k === 'sizePt') { if (el.type === 'flow') el.auto = false; if (v < 1) v = 1; /* 직접 넣은 크기는 그대로(최소 1pt). 자동 맞춤일 때만 최소 크기를 지킴 */ setK(el, 'size', v * 25.4 / 72); render(); save(); if (ev === 'change') inspector(); return; }
       if (k === 'text' && el.bind) delete el.bind;
       if (k === 'w' && el.type === 'text' && !v) v = undefined;
       if (k === 'w' && (el.type === 'image' || el.type === 'vec')) el.h = v * (el.h / el.w);
@@ -2885,7 +2885,7 @@ let lastErrT = 0;
 const onErr = m => { if (Date.now() - lastErrT < 4000) return; lastErrT = Date.now(); toast('문제가 생겼어요: ' + String(m || '').slice(0, 80) + ' (작업은 자동 저장돼 있어요)', 5000); };
 window.addEventListener('error', e => { if (e.message && !/ResizeObserver/.test(e.message)) onErr(e.message); });
 window.addEventListener('unhandledrejection', e => onErr(e.reason && (e.reason.message || e.reason)));
-window.__ak = { get S() { return S; }, get BRAND() { return BRAND; }, zones, freeEl, zoneFor, render, pdo, loadProject, restore };
+window.__ak = { get S() { return S; }, get BRAND() { return BRAND; }, zones, freeEl, zoneFor, render, pdo, loadProject, restore, setSel, inspector };
 }
 
 </script>
