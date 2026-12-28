@@ -731,14 +731,21 @@
   const effD = a => (a.W > a.H ? Math.min(a.D, a.H / 3) : a.D) || 50;
   // 뚜껑 판이 없을 때 앞면 위 날개의 안전 영역
   function topFlapZone(a) {
-    if (a.lid) return null;
+    if (a.lid || a.lay) return null;
     const F = a.cols.find(c => c.role === 'front'); if (!F || !(F.above > 15)) return null;
     const S = safe(a), v = Math.min(S.v, F.above * 0.2);
     return { x0: F.x0 + S.h, x1: F.x1 - S.h, y0: a.top - F.above + v, y1: a.top - v };
   }
+  // 가로 배치(a.lay)를 세운 좌표로: 바탕색·안전 여백은 세로 배치와 같은 규칙을 그대로 씀
+  function upright(a) {
+    const P = a.P, box = z => z && ({ ...z, x0: P - z.y1, x1: P - z.y0, y0: z.x0, y1: z.x1 }), c0 = a.cols[0];
+    return { ...a, lay: false, safeOv: null, W: a.H, H: a.W, top: c0.x0, bot: c0.x1, cols: a.cols.map(c => ({ ...c, x0: P - c.y1, x1: P - c.y0 })).reverse(), lid: box(a.lid), bottom: box(a.bottom),
+      bbox: { x0: P - a.bbox.y1, x1: P - a.bbox.y0, y0: a.bbox.x0, y1: a.bbox.x1 }, pageW: a.pageH, pageH: a.pageW };
+  }
   function safe(a, brand) {
     // 사람이 직접 정한 여백(a.safeOv: 위아래 v · 양옆 h, mm)이 있으면 그걸 씀
     if (a.safeOv && (a.safeOv.v != null || a.safeOv.h != null)) { const d = safe({ ...a, safeOv: null }, brand); return { h: a.safeOv.h != null ? a.safeOv.h : d.h, v: a.safeOv.v != null ? a.safeOv.v : d.v, k: d.k }; }
+    if (a.lay) { const d = safe(upright(a), brand); return { h: d.v, v: d.h, k: d.k }; }
     if (brand && brand.safeMm) {   // 브랜드별 안전 여백 (기준 상자 크기에 비례)
       const F = a.cols.find(c => c.role === 'front'), r = brand.ref || { W: 100, H: 150 };
       const k = Math.max(0.12, Math.min(2, (F ? F.x1 - F.x0 : a.W) / r.W, a.H / r.H));
@@ -747,6 +754,7 @@
     const k = Math.max(0.3, Math.min(2, effW(a) / 100)); return { h: 8 * k, v: 11 * k, k };
   }
   function buildTemplate(a, copy, brand, opt) {
+    if (a.lay) return buildLay(a, copy, brand);
     if (brand.template === 'simpleef') return buildSimpleef(a, copy, brand);
     opt = opt || {};
     const LR = brand.logo.h / brand.logo.w;
@@ -922,6 +930,83 @@
       E.push(bar);
     }   // 아랫면에는 로고를 넣지 않음 (정육면체는 바코드만)
     // Pantone chip, outside the dieline (always)
+    E.push(...pantoneChip(a, brand));
+    return E;
+  }
+  /* ---------------- 가로 배치 (아케이바이): 칼선을 눕힌 채 긴 방향으로 글자가 읽히게 ---------------- */
+  function buildLay(a, copy, brand) {
+    const LR = brand.logo.h / brand.logo.w, SM = safe(a), E = [], pt = v => v * PTMM, U = upright(a);
+    const col = r => a.cols.find(c => c.role === r), F = col('front'), K = col('back');
+    const zoneOf = c => ({ x0: c.x0 + SM.h, x1: c.x1 - SM.h, y0: c.y0 + SM.v, y1: c.y1 - SM.v, w: c.x1 - c.x0 - 2 * SM.h, h: c.y1 - c.y0 - 2 * SM.v });
+    const nameKo = stripBrand(copy.nameKo) || '제품명', nameEn = stripBrand(copy.nameEn) || 'Product name', qty = copy.qty || '';
+    for (const q of buildTemplate(U, {}, brand)) if (q.role === 'bg') E.push({ ...q, x: q.y, y: a.P - q.x - q.w, w: q.h, h: q.w });
+    // 글자 묶음(위에서 아래로): 폭 maxW·높이 maxH 안에 들어가는 가장 큰 배율, 세로 가운데
+    const block = (defs, x, z, maxW, maxH, cap) => {
+      const make = ts => { let prev = null; const list = defs.filter(d => d.text || d.bind === 'qty').map(d => { const t = T({ x, base: 0, size: pt(d.pt) * ts, font: d.font, track: d.track, fill: d.fill, text: d.text, bind: d.bind, ...(prev ? { after: prev.id, gap: 1.1 * ts } : {}) }); prev = t; return t; }); list[0].y = 0; stack(list, brand); list.forEach(t => prims(t, brand)); return list; };
+      const size = l => { const v = l.filter(t => t.text); return { w: Math.max(...v.map(t => t._w)), h: Math.max(...v.map(t => t.y + t._h)) }; };
+      const s1 = size(make(1)), ts = Math.max(0.05, Math.min(cap, maxW / s1.w, maxH / s1.h)), L = make(ts), s = size(L);
+      const y = z.y0 + (z.h - s.h) / 2; L[0].y = y; stack(L, brand);
+      return { L, w: s.w, h: s.h };
+    };
+    // 아이콘 한 줄: 오른쪽 끝에 맞춤
+    const iconRow = (names, z, hgt, gap, map, blk) => {
+      const s = hgt / 26, w = names.length * hgt + (names.length - 1) * gap, x = z.x1 - w, y = z.y0 + (z.h - hgt) / 2;
+      E.push(...tag(names.map((n, i) => ({ id: id(), type: 'icon', name: n, x: x + i * (hgt + gap), y, s, map })), blk)); return x;
+    };
+    // 길쭉하지 않은 면은 세로 배치의 앞·뒷면 구성을 그 면에 그대로 씀
+    const face = c => {
+      const cc = { ...c, above: 0, below: 0 }, v = { ...a, lay: false, W: c.x1 - c.x0, H: c.y1 - c.y0, top: c.y0, bot: c.y1, cols: [cc], lid: null, bottom: null, bbox: { x0: c.x0, x1: c.x1, y0: c.y0, y1: c.y1 }, safeOv: { h: SM.h, v: SM.v } };
+      E.push(...buildTemplate(v, copy, brand).filter(q => q.role !== 'bg' && q.role !== 'chip'));
+    };
+    const long = c => { const z = zoneOf(c); return z.w / z.h >= 4; };
+    if (F && !long(F)) face(F);
+    else if (F) {
+      // 앞면: 로고 → 제품명 → 아이콘 한 줄
+      const z = zoneOf(F), lw = Math.min(z.w * 0.22, z.h * 0.5 / LR), lh = lw * LR, g = z.h * 0.55;
+      E.push({ id: id(), type: 'logo', x: z.x0, y: z.y0 + (z.h - lh) / 2, w: lw, fill: 'navy', blk: 'F-logo' });
+      const ih = z.h * 0.62, ig = ih * 0.26, tx = z.x0 + lw + g;
+      const b = block([{ text: nameEn, pt: 9, font: 'pt-m', track: -10, fill: 'navy', bind: 'nameEn' }, { text: nameKo, pt: 14, font: 'pt-k', track: -40, fill: 'navy', bind: 'nameKo' }, { text: qty, pt: 9, font: 'pt-m', track: 0, fill: 'navy', bind: 'qty' }], tx, z, z.w * 0.42, z.h * 0.94, 2.4);
+      E.push(...tag(b.L, 'F-head'));
+      const room = z.x1 - (tx + b.w + g), n = Math.min(9, Math.floor((room + ig) / (ih + ig)));
+      if (n > 0) iconRow(ICONS9.slice(0, n), z, ih, ig, {}, 'F-foot');
+    }
+    // 옆면(위·아래 띠): 하나는 제품명, 하나는 로고. 오른쪽 끝에 아이콘 두 개
+    const side = (c, withName, icons) => {
+      if (!c) return;
+      const z = zoneOf(c); if (z.h < 1 || z.w < 10) return;
+      if (withName) {
+        // 한 줄에 국문 + 영문
+        let ks = Math.min(pt(16), z.h / 1.3); const gap = () => ks * 0.8, wid = () => runWidth('pt-k', nameKo, ks, -40) + gap() + runWidth('pt-m', nameEn, ks * 0.8, -10);
+        ks *= Math.min(1, z.w * 0.6 / wid());
+        const y = z.y0 + (z.h - ks * 1.3) / 2, base = y + ks * 0.88;
+        E.push(...tag([T({ x: z.x0, base, size: ks, font: 'pt-k', track: -40, fill: 'white', text: nameKo, bind: 'nameKo' }), T({ x: z.x0 + runWidth('pt-k', nameKo, ks, -40) + gap(), base, size: ks * 0.8, font: 'pt-m', track: -10, fill: 'white', text: nameEn, bind: 'nameEn' })], c.role + '-head'));
+      } else { const lh = Math.min(z.h * 0.8, z.w * 0.3 * LR), lw = lh / LR; E.push({ id: id(), type: 'logo', x: z.x0, y: z.y0 + (z.h - lh) / 2, w: lw, fill: 'white', blk: c.role + '-head' }); }
+      const ih = Math.min(z.h * 0.96, z.w * 0.1); iconRow(icons, z, ih, ih * 0.4, { navy: 'white' }, c.role + '-foot');
+    };
+    side(col('right'), true, ['spray', 'mug']); side(col('left'), false, ['hanger', 'plant']);
+    if (K && !long(K)) face(K);
+    else if (K) {
+      // 뒷면: 로고·제품명 → 문안(여러 단) → 분리배출 → 바코드
+      const z = zoneOf(K), g = Math.max(5, z.h * 0.35);
+      const lw = Math.min(z.w * 0.12, z.h * 0.26 / LR), lh = lw * LR;
+      const logo = { id: id(), type: 'logo', x: z.x0, y: z.y0, w: lw, fill: 'navy' };
+      const zt = { ...z, y0: z.y0 + lh + z.h * 0.13, h: z.h * 0.87 - lh };
+      const b = block([{ text: nameKo, pt: 14.69, font: 'pt-k', track: -40, fill: 'navy', bind: 'nameKo' }, { text: qty, pt: 12, font: 'pt-m', track: 0, fill: 'navy', bind: 'qty' }], z.x0, zt, Math.max(lw, z.w * 0.13), zt.h, 1.45);
+      b.L[0].y = zt.y0; stack(b.L, brand); E.push(...tag([logo, ...b.L], 'K-head'));
+      const bar = { id: id(), blk: 'K-foot', type: 'barcode', role: 'barcode', code: copy.barcode || '', x: 0, y: 0, scale: Math.max(0.8, Math.min(0.9, z.h / 25.93)) };
+      if (25.93 * bar.scale > z.h) bar.hk = Math.max(0.35, (z.h / bar.scale - 3.08) / 22.85);
+      prims(bar, brand); const bb = elBox(bar, brand); bar.x = z.x1 - bb.w; bar.y = z.y1 - bb.h; E.push(bar);
+      let right = bar.x - 3; const rw = Math.max(8, Math.min(15, z.h * 0.5));
+      if (copy.recycle !== false) { const rec = { id: id(), blk: 'K-foot', type: 'recycle', role: 'recycle', material: copy.material || '종이', sub: copy.materialSub || '', subPt: copy.materialSubPt || 0, x: right - rw, y: z.y1 - rw, w: rw, fill: 'black' }; E.push(rec); right -= rw; if (copy.food) { const fm = foodMark(brand, rec.x, rec.y, rw, rec); E.push(fm); right = Math.min(right, elBox(fm, brand).x); } right -= 3; }
+      else if (copy.food) { const fm = foodMark(brand, right - rw, z.y1 - rw, rw, null); E.push(fm); right = elBox(fm, brand).x - 3; }
+      const x = z.x0 + Math.max(lw, b.w) + g, w = Math.max(20, right - x), gutter = 5;
+      const KF = { id: id(), blk: 'K-body', type: 'flow', x, y: z.y0, w, h: z.h, cols: Math.max(1, Math.round((w + gutter) / 65)), gutter, balance: false, wrap: true, auto: false, size: pt(6), maxSize: pt(6), minSize: pt(5), floor: pt(5), fill: 'navy', text: copy.back || '', bind: 'back' };
+      // 6pt로 넘치면 5pt까지만 줄여 봄 (그래도 넘치면 검수에서 알려 줌)
+      for (const s of [6, 5.5, 5]) { KF.size = pt(s); KF.maxSize = KF.minSize = KF.size; if (!KF.text || flowFits(KF)) break; }
+      E.push(KF);
+    }
+    // 왼쪽 끝 판: 로고 (세로 배치에서 뚜껑 로고와 같은 자리·방향)
+    if (a.lid) { const L = a.lid, w = Math.min((L.y1 - L.y0) * 0.6, (L.x1 - L.x0) * 0.5 / LR); E.push({ id: id(), type: 'logo', x: (L.x0 + L.x1) / 2 - w / 2, y: (L.y0 + L.y1) / 2 - w * LR / 2, w, fill: 'white', rot: L.on === 'back' ? 90 : 270 }); }
     E.push(...pantoneChip(a, brand));
     return E;
   }

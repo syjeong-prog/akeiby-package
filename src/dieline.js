@@ -176,10 +176,19 @@ function isWrap(a){const w=a.cols.map(c=>c.w);if(w.length<4||w.length>5)return f
 function isLying(g){try{if(isWrap(analyze(g)))return false;}catch(e){}try{return isWrap(analyze(rotateGeom(g)));}catch(e){return false;}}
 // 파일명 치수 순서가 달라도(예: 355×25×10) 같은 세 숫자면 실측 순서로 맞춤
 function matchHint(h,a){if(!h)return h;const k=['W','D','H'],s=o=>k.map(x=>o[x]).sort((p,q)=>p-q),x=s(h),y=s(a);return x.every((v,i)=>Math.abs(v-y[i])<=2)?{W:a.W,D:a.D,H:a.H}:h;}
+// 가로 배치: 누운 칼선을 돌리지 않고 읽음. 세워서 분석한 결과를 누운 좌표로 옮김 (면 = 위에서 아래로 쌓인 가로 띠)
+// 면마다 y0·y1이 따로 있고, above/below는 왼쪽/오른쪽 끝 날개, lid/bottom은 왼쪽/오른쪽 끝 판
+function analyzeLying(g,hint){
+  const u=analyze(rotateGeom(g)),P=g.pageH,box=z=>z&&({...z,x0:z.y0,x1:z.y1,y0:P-z.x1,y1:P-z.x0});
+  const h=matchHint(hint,u),up=h===hint&&hint?analyze(rotateGeom(g),hint):u;
+  const cols=up.cols.map(c=>({...c,x0:up.top,x1:up.bot,y0:P-c.x1,y1:P-c.x0})).reverse();
+  return {...up,lay:true,P,segs:up.segs.map(s=>({...s,p:s.p.map(([x,y])=>[y,P-x])})),cols,lid:box(up.lid),bottom:box(up.bottom),
+    bbox:{x0:up.bbox.y0,x1:up.bbox.y1,y0:P-up.bbox.x1,y1:P-up.bbox.x0},W:up.H,H:up.W,top:Math.min(...cols.map(c=>c.y0)),bot:Math.max(...cols.map(c=>c.y1)),pageW:g.pageW,pageH:g.pageH};
+}
 // PDF 첫 쪽 내용을 시계 방향으로 90° 돌려 다시 저장 (인쇄 파일에 들어가는 칼선도 같이 서야 함)
-async function rotatePdf(PDFLib,bytes){
+async function rotatePdf(PDFLib,bytes,turn=90){
   const doc=await PDFLib.PDFDocument.load(bytes),pg=doc.getPage(0),b=pg.getCropBox();
-  const r=(((pg.getRotation().angle+90)%360)+360)%360,{x,y,width:w,height:h}=b;
+  const r=(((pg.getRotation().angle+turn)%360)+360)%360,{x,y,width:w,height:h}=b;
   const m=r===90?[0,-1,1,0,-y,x+w]:r===180?[-1,0,0,-1,x+w,y+h]:r===270?[0,1,-1,0,y+h,-x]:[1,0,0,1,-x,-y];
   const W=r%180?h:w,H=r%180?w:h,cx=doc.context;
   const st=cx.register(cx.contentStream([PDFLib.pushGraphicsState(),PDFLib.concatTransformationMatrix(...m)])),en=cx.register(cx.contentStream([PDFLib.popGraphicsState()]));
@@ -190,6 +199,6 @@ async function rotatePdf(PDFLib,bytes){
 }
 function median(a){const s=a.slice().sort((x,y)=>x-y);return s.length?s[Math.floor(s.length/2)]:0;}
 function dimsFromName(n){const m=/(\d+(?:\.\d+)?)\s*[x×*_\-]\s*(\d+(?:\.\d+)?)\s*[x×*_\-]\s*(\d+(?:\.\d+)?)\s*mm/i.exec(n||'');return m?{W:+m[1],D:+m[2],H:+m[3]}:null;}
-const api={readDieline,analyze,isLying,matchHint,rotatePdf,dimsFromName,isRed,isMag};
+const api={readDieline,analyze,analyzeLying,isLying,matchHint,rotatePdf,dimsFromName,isRed,isMag};
 if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
 })(this);
