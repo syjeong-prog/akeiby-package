@@ -2528,7 +2528,7 @@ function inspector() {
   if (el.type === 'box') h += `<label>표시 이름</label><input type="text" data-k="label" value="${esc(el.label || '')}">`;
   if (['text', 'logo', 'rect', 'flow'].includes(el.type)) h += `<label>색</label>${sw('fill', el.fill)}`;
   if (!el.lock) h += num('x', el.x, 'X 위치 mm') + num('y', el.y, 'Y 위치 mm');
-  if (['text', 'logo', 'icon'].includes(el.type)) h += `<label>회전</label><select data-k="rot">${[0, 90, 180, 270].map(r => `<option value="${r}"${(el.rot || 0) === r ? ' selected' : ''}>${r}°</option>`).join('')}</select>`;
+  if (['text', 'logo', 'icon', 'barcode', 'art'].includes(el.type)) h += `<label>회전</label><select data-k="rot">${[0, 90, 180, 270].map(r => `<option value="${r}"${(el.rot || 0) === r ? ' selected' : ''}>${r}°</option>`).join('')}</select>`;
   if (!el.lock) { const b = Engine.elBox(el, BRAND); h += `<div class="row"><div><label>가로 mm</label><input type="number" id="sW" step="0.5" value="${b.w.toFixed(1)}"></div><div><label>세로 mm</label><input type="number" id="sH" step="0.5" value="${b.h.toFixed(1)}"></div></div><div class="row" style="margin-top:6px"><button class="btn alt" data-sc="0.9">−10%</button><button class="btn alt" data-sc="0.95">−5%</button><button class="btn alt" data-sc="1.05">+5%</button><button class="btn alt" data-sc="1.1">+10%</button></div>`; }
   if (!el.lock) h += alignBar(false);
   h += `<div class="row" style="margin-top:12px"><button class="btn alt" data-act="front">맨 앞으로</button><button class="btn alt" data-act="back">맨 뒤로</button></div><div class="row" style="margin-top:6px">${el.lock ? '' : '<button class="btn alt" data-act="dup">복제</button><button class="btn alt" data-act="del">삭제</button>'}</div>`
