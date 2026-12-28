@@ -20,7 +20,7 @@ _logos = {'AKEIBY': _svg(_A['logo']['w'], _A['logo']['h'], f'<path d="{_A["logo"
           'SALOOM': _svg(132, 32, '<text x="66" y="32" text-anchor="middle" font-size="30.5" font-weight="800" fill="#fff" font-family="Pretendard, system-ui, sans-serif" letter-spacing="1">SALOOM</text>')}
 for _k, _v in _logos.items(): h = h.replace(f'<b>{_k}</b>', f'<b class="lg" aria-label="{_k}">{_v}</b>')
 
-JS = ['dieline.js', 'eps.js', 'engine.js', 'app.js']
+JS = ['dieline.js', 'eps.js', 'engine.js', 'app.js', 'mold-host.js']
 OTF = [('pt-r', 'pt-reg.otf'), ('pt-m', 'pt-med.otf'), ('pt-b', 'pt-bol.otf'), ('pt-k', 'pt-bla.otf'), ('pt-s', 'pt-sem.otf')]
 
 if '--art' in args:
@@ -31,6 +31,7 @@ if '--art' in args:
     for f in JS + ['brand.json', 'simpleef.json'] + [f for _, f in OTF]: shutil.copy(f, out_dir + '/' + f)
     shutil.copy('vendor/fontkit.umd.min.js', out_dir + '/fontkit.umd.min.js')
     for f in os.listdir(ROOT + '/fonts'): shutil.copy(ROOT + '/fonts/' + f, out_dir + '/fonts/' + f)
+    shutil.copytree(ROOT + '/mold', out_dir + '/mold', dirs_exist_ok=True)
     print('art ->', out_dir); sys.exit()
 
 fonts = {k: base64.b64encode(open(f, 'rb').read()).decode() for k, f in OTF}
