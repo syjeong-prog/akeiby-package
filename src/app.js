@@ -104,7 +104,7 @@ async function setDie(name, bytes, auto) {
   try {
     S.file = { name, bytes };
     S.g = await Dieline.readDieline(pdfjsLib, bytes.slice());
-    S.a = Dieline.analyze(S.g, Dieline.dimsFromName(name));
+    S.a = Dieline.analyze(S.g, Dieline.dimsFromName(name)); S.a.safeOv = S.safeOv || null;
     if (!S.a.cols.length) throw new Error('면을 찾지 못했어요');
     dieInfo();
     $('empty').style.display = 'none'; $('tools').hidden = false; $('zoomui').hidden = false;
@@ -120,8 +120,18 @@ function dieInfo() {
   let h = `<div class="ok"><b>${esc(S.file.name)}</b><br>${a.magMode ? 'M100 칼선 인식 · ' : ''}실측 W ${a.W.toFixed(1)} × D ${a.D.toFixed(1)} × H ${a.H.toFixed(1)} mm · 뚜껑 ${a.lid ? ROLES[a.lid.on] + '에 붙음' : '없음'} · 바닥 ${a.bottom ? ROLES[a.bottom.on] + '에 붙음' : '없음'}</div>`;
   for (const w of a.warn || []) h += `<div class="warn">${esc(w)} — 칼선 실측값으로 작업해요. 칼선이 맞는지 확인해 주세요.</div>`;
   h += '<table class="roles">' + a.cols.map((c, i) => `<tr><td>${c.w.toFixed(1)}mm 면</td><td><select data-col="${i}">${Object.entries(ROLES).map(([k, v]) => `<option value="${k}"${c.role === k ? ' selected' : ''}>${v}</option>`).join('')}</select></td></tr>`).join('') + '</table><p class="note">면 역할이 틀리면 고른 뒤 ‘자동 배치’를 다시 누르세요.</p>';
+  // 안전 여백: 비우면 자동(상자 크기에 비례). 숫자를 넣으면 그 값으로
+  const dS = Engine.safe({ ...a, safeOv: null }, BRAND), ov = S.safeOv || {};
+  const mf = (k, lab, ph) => `<label class="mgf">${lab}<input type="number" step="0.5" min="0" data-mg="${k}" value="${ov[k] != null ? ov[k] : ''}" placeholder="${ph}"></label>`;
+  h += `<div class="mg"><b>안전 여백 mm</b> <span class="note">(비우면 자동)</span><div class="mgrow">${mf('v', '위아래', dS.v.toFixed(1))}${mf('h', '양옆', dS.h.toFixed(1))}${a.lid || a.bottom ? mf('f', '뚜껑·바닥 판', dS.v.toFixed(1)) : ''}</div><p class="note">바꾼 뒤 ‘자동 배치’를 누르면 새 여백으로 다시 앉혀요.</p></div>`;
   $('dieInfo').innerHTML = h;
   $('dieInfo').querySelectorAll('select').forEach(s => s.onchange = () => { S.a.cols[+s.dataset.col].role = s.value; });
+  $('dieInfo').querySelectorAll('[data-mg]').forEach(inp => inp.onchange = () => {
+    const o = { ...(S.safeOv || {}) }, v = inp.value.trim() === '' ? null : Math.max(0, parseFloat(inp.value) || 0);
+    if (v == null) delete o[inp.dataset.mg]; else o[inp.dataset.mg] = v;
+    S.safeOv = Object.keys(o).length ? o : null; S.a.safeOv = S.safeOv; render(); save();
+    toast('여백을 바꿨어요. 디자인을 새 여백에 맞추려면 ‘자동 배치’를 눌러 주세요', 4500);
+  });
 }
 
 /* ---------- step 2: copy (pptx / paste) ---------- */
@@ -481,7 +491,8 @@ function zones() {
   const a = S.a; if (!a) return [];
   const { v: SAFE_V, h: SAFE_H } = Engine.safe(a, BRAND);
   const Z = a.cols.map(c => ({ x0: c.x0 + SAFE_H, y0: a.top + SAFE_V, x1: c.x1 - SAFE_H, y1: a.bot - SAFE_V }));
-  for (const z of [a.lid, a.bottom]) if (z) Z.push({ x0: z.x0 + SAFE_H, y0: z.y0 + SAFE_V, x1: z.x1 - SAFE_H, y1: z.y1 - SAFE_V });
+  const F = S.safeOv && S.safeOv.f != null ? S.safeOv.f : null;   // 뚜껑·바닥 판 여백(직접 정했을 때)
+  for (const z of [a.lid, a.bottom]) if (z) Z.push({ x0: z.x0 + (F ?? SAFE_H), y0: z.y0 + (F ?? SAFE_V), x1: z.x1 - (F ?? SAFE_H), y1: z.y1 - (F ?? SAFE_V), bottom: z === a.bottom });
   const tf = Engine.topFlapZone(a); if (tf) Z.push(tf);
   return Z.filter(z => z.x1 - z.x0 > 2 && z.y1 - z.y0 > 2);
 }
@@ -687,7 +698,7 @@ cv.addEventListener('pointermove', e => {
     const el = drag.el, o = drag.o, b = drag.b, f = Math.max(0.1, (b.w + dx) / b.w);
     if (el.type === 'logo') el.w = o.w * f;
     else if (el.type === 'icon') el.s = o.s * f;
-    else if (el.type === 'text') { el.size = o.size * f; if (o.w) el.w = o.w * f; }
+    else if (el.type === 'text') { if (e.shiftKey || el.rot) { el.size = o.size * f; if (o.w) el.w = o.w * f; } else { el.w = Math.max(3, b.w + dx); } }   /* 글자 상자: 폭만 바뀌고 글자 크기는 그대로 (Shift를 누르고 끌면 글자 크기도 같이) */
     else if (el.type === 'barcode') el.scale = Math.max(0.8, Math.min(2, (o.scale || 1) * f));
     else if (el.type === 'recycle') el.w = o.w * f;
     else if (el.type === 'image' || el.type === 'vec' || el.type === 'food') { el.w = o.w * f; el.h = o.h * f; }
@@ -862,7 +873,7 @@ function inspector() {
   if (el.type === 'flow') h += `<label>문안 <span class="note">## 제목 · 1. 항목 · [키] 값</span></label><textarea data-k="text" style="min-height:220px">${esc(el.text)}</textarea><label class="chk"><input type="checkbox" data-k="auto"${el.auto ? ' checked' : ''}> 영역에 맞게 글자 크기 자동</label>` + num('sizePt', (el.size || 0) / 25.4 * 72, `크기 (pt) · 자동일 땐 ${el.floor != null ? (Math.round(el.floor * 72 / 25.4 * 10) / 10) : 6}pt까지만 줄어요 · 직접 넣으면 더 작게도 돼요` + (el.more && el.more.length ? ' · 넘치면 왼쪽 옆면으로 이어져요' : ''), 0.5) + num('track', el.track || 0, '자간 (1/1000em · 음수 = 좁게)', 5) + num('cols', el.cols || 1, '단 수', 1) + num('w', el.w, '너비 mm') + num('h', el.h, '높이 mm') + (el._overflow ? '<div class="warn">문안이 영역을 넘쳐요. 영역을 키우거나 단 수를 바꿔 주세요.</div>' : '');
   if (el.type === 'logo') h += num('w', el.w, '로고 너비 mm');
   if (el.type === 'icon') h += `<label>아이콘</label><div class="icgrid">${Object.keys(BRAND.icons).map(n => `<button data-icon="${n}" class="${el.name === n ? 'on' : ''}" title="${n}">${iconSvg(n)}</button>`).join('')}</div>` + num('s', el.s, '크기 배율') + `<label>네이비 부분 색</label>${sw('map.navy', (el.map || {}).navy || 'navy')}<label>오렌지 부분 색</label>${sw('map.orange', (el.map || {}).orange || 'orange')}`;
-  if (el.type === 'barcode') h += `<label>바코드 번호 (EAN-13)</label><input type="text" data-k="code" value="${esc(el.code || '')}" inputmode="numeric">` + num('scale', el.scale || 1, '배율 (0.8~2.0, 1.0 = 37.3×25.9mm)', 0.05) + '<p class="note">인쇄소·유통사 기준 배율을 확인해 주세요. 바코드 파일이 따로 있으면 왼쪽 ‘바코드 파일 올리기’로 바꿀 수 있어요.</p>';
+  if (el.type === 'barcode') h += `<label>바코드 번호 (EAN-13)</label><input type="text" data-k="code" value="${esc(el.code || '')}" inputmode="numeric">` + num('scale', el.scale || 1, '배율 (0.8~2.0, 1.0 = 37.3×25.9mm)', 0.05) + '<p class="note">인쇄소·유통사 기준 배율을 확인해 주세요. 바코드 파일이 따로 있으면 왼쪽 ‘바코드 파일 올리기’로 바꿀 수 있어요.</p>' + (S.a && S.a.bottom ? '<div class="row" style="margin-top:8px"><button class="btn alt" data-act="barBottom">바닥면으로 옮기기</button></div><p class="note">바닥 판 한가운데에 맞춰 넣어요. 바닥면 여백은 1단계 ‘안전 여백’의 뚜껑·바닥 칸에서 줄일 수 있어요. 인쇄소에 바닥 바코드가 되는지 꼭 확인해 주세요.</p>' : '');
   if (el.type === 'recycle') h += `<label>재질</label><select data-k="material">${matOpts(Engine.recKey(el.material, '', BRAND) || el.material)}</select><label>세부 표기 (도안 아래, 쉼표로 줄바꿈 예: PP,PE)</label><input type="text" data-k="sub" value="${esc(el.sub || '')}"><label>세부 표기 글자 크기 pt (비우면 자동 ${(el.w * 0.15 * 72 / 25.4).toFixed(1)}pt)</label><input type="number" data-k="subPt" step="0.5" min="0" value="${el.subPt > 0 ? el.subPt : ''}" placeholder="자동">` + num('w', el.w, '크기 mm') + `<label>색</label>${sw('fill', el.fill || 'black')}<p class="note">환경부 공식 분리배출 표시 도안이에요. 기본 검정 K100%로 찍혀요.</p>`;
   if (el.type === 'vec') h += num('w', el.w, '너비 mm') + `<p class="note">${esc(el.label || '')} EPS · 벡터로 들어가요.</p>`;
   if (el.type === 'image') h += num('w', el.w, '너비 mm') + `<p class="note">${esc(el.label || '')} 파일 · 비율은 유지돼요. PDF·AI 파일은 인쇄용 PDF에 벡터 그대로 들어가요.</p>`;
@@ -901,11 +912,21 @@ function inspector() {
     if (a === 'dup') return dup(); if (a === 'del') return del(); if (a === 'ungroup') return ungroup();
     if (a === 'lock') { snap(); el.lock = true; el.ulock = true; render(); inspector(); save(); return; }
     if (a === 'unlock') { snap(); delete el.lock; delete el.ulock; render(); inspector(); save(); return; }
+    if (a === 'barBottom') { snap(); barToBottom(el); render(); inspector(); save(); toast('바코드를 바닥면으로 옮겼어요 (되돌리기: ↶)'); return; }
     if (a === 'hide') { snap(); el.hidden = true; setSel([]); render(); inspector(); save(); toast('숨겼어요. 툴바의 ‘숨긴 요소 보이기’로 다시 보여요'); return; }
     snap(); const i = S.els.indexOf(el); S.els.splice(i, 1);
     if (a === 'front') S.els.push(el); else { const k = S.els.findIndex(e => !e.lock); S.els.splice(Math.max(0, k), 0, el); }
     render(); save();
   });
+}
+// 바코드를 바닥 판 가운데로: 판 안(바닥 여백 반영)에 들어가게 배율·막대 높이를 맞춤
+function barToBottom(el) {
+  const z = zones().find(q => q.bottom); if (!z) return;
+  const zw = z.x1 - z.x0, zh = z.y1 - z.y0;
+  delete el.rot; el.blk = 'BTM' + Date.now();
+  el.scale = Math.max(0.8, Math.min(1, zw / 37.29));
+  const fullH = (3.08 + 22.85) * el.scale; el.hk = fullH > zh ? Math.max(0.35, (zh / el.scale - 3.08) / 22.85) : 1;
+  const b = Engine.elBox(el, BRAND); el.x = (z.x0 + z.x1) / 2 - b.w / 2; el.y = (z.y0 + z.y1) / 2 - b.h / 2;
 }
 function setK(el, k, v) { if (k.startsWith('map.')) { el.map = el.map || {}; el.map[k.slice(4)] = v; } else if (v === undefined) delete el[k]; else el[k] = v; }
 function iconSvg(n) { return `<svg viewBox="-2 -28 30 30">${BRAND.icons[n].map(p => `<path d="${p.d}" fill="${BRAND.colors[p.c].hex}"${p.eo ? ' fill-rule="evenodd"' : ''}/>`).join('')}</svg>`; }
@@ -1225,9 +1246,9 @@ $('bPng').onclick = async () => {
 };
 $('bSave').onclick = () => download(fileName('작업파일') + '.json', JSON.stringify(project()), 'application/json');
 $('bOpen').onclick = () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,application/json'; i.onchange = async () => { try { await loadProject(JSON.parse(await i.files[0].text())); toast('작업파일을 열었어요'); } catch (e) { toast('열지 못했어요: ' + e.message); } }; i.click(); };
-function project() { return { v: 2, brand: S.brand || 'akeiby', url: ($('slUrl') || {}).value || '', lkNo: ($('lkNo') || {}).value || '', file: S.file ? { name: S.file.name, b64: b64(S.file.bytes) } : null, copy: S.copy, spot: S.spot, marks: S.marks, live: S.live, op: S.op, glueBlank: S.glueBlank, rev: S.rev || 0, els: S.els, roles: S.a ? S.a.cols.map(c => c.role) : null, dim: S.a ? [S.a.W, S.a.D, S.a.H, S.a.cols.length] : null }; }
+function project() { return { v: 2, brand: S.brand || 'akeiby', safeOv: S.safeOv || null, url: ($('slUrl') || {}).value || '', lkNo: ($('lkNo') || {}).value || '', file: S.file ? { name: S.file.name, b64: b64(S.file.bytes) } : null, copy: S.copy, spot: S.spot, marks: S.marks, live: S.live, op: S.op, glueBlank: S.glueBlank, rev: S.rev || 0, els: S.els, roles: S.a ? S.a.cols.map(c => c.role) : null, dim: S.a ? [S.a.W, S.a.D, S.a.H, S.a.cols.length] : null }; }
 async function loadProject(p) {
-  useBrand(p.brand || 'akeiby');
+  useBrand(p.brand || 'akeiby'); S.safeOv = p.safeOv || null;
   S.copy = Object.assign(S.copy, p.copy || {}); S.spot = true; /* 아케이바이 블루는 항상 별색(PANTONE 2736 C) */ S.marks = p.marks !== false; S.live = p.live !== false; S.op = p.op !== false; S.glueBlank = !!p.glueBlank; S.rev = p.rev || 0; copyToForm();
   if ($('slUrl')) { $('slUrl').value = p.url || ''; $('lkNo').value = p.lkNo || ''; }
   S.els = p.els || [];

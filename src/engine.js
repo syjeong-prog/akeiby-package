@@ -360,7 +360,10 @@
         const x = el.align === 'center' ? el.x + (bw - lw) / 2 : el.align === 'right' ? el.x + bw - lw : el.x;
         all.push(...drawLine(ln, x, el.y + el.size * 0.88 + i * lh, el.size, el.track || 0));
       });
-      el._h = lines.length * lh; el._w = el.w || Math.max(0, ...lines.map(l => lineWidth(l, el.size, el.track || 0)));
+      el._h = lines.length * lh;
+      // 왼쪽 정렬 글자는 상자를 글자 폭에 딱 맞춤(옮기기 쉽게). 줄바꿈 폭은 el.w 그대로
+      const fitW = Math.max(0, ...lines.map(l => lineWidth(l, el.size, el.track || 0)));
+      el._w = el.w && (el.align === 'center' || el.align === 'right') ? el.w : el.w ? Math.min(el.w, fitW) || el.w : fitW;
       if (rot) all = xform(all, rotAbout(el.x + el._w / 2, el.y + el._h / 2, rot));
       add(all, el.fill);
     } else if (el.type === 'flow') {
@@ -544,6 +547,8 @@
     return { x0: F.x0 + S.h, x1: F.x1 - S.h, y0: a.top - F.above + v, y1: a.top - v };
   }
   function safe(a, brand) {
+    // 사람이 직접 정한 여백(a.safeOv: 위아래 v · 양옆 h, mm)이 있으면 그걸 씀
+    if (a.safeOv && (a.safeOv.v != null || a.safeOv.h != null)) { const d = safe({ ...a, safeOv: null }, brand); return { h: a.safeOv.h != null ? a.safeOv.h : d.h, v: a.safeOv.v != null ? a.safeOv.v : d.v, k: d.k }; }
     if (brand && brand.safeMm) {   // 브랜드별 안전 여백 (기준 상자 크기에 비례)
       const F = a.cols.find(c => c.role === 'front'), r = brand.ref || { W: 100, H: 150 };
       const k = Math.max(0.12, Math.min(2, (F ? F.x1 - F.x0 : a.W) / r.W, a.H / r.H));
@@ -699,7 +704,14 @@
       const flowEnd = side ? zy - 6 : ry - 4;
       const KF = { id: id(), blk: 'K-head', type: 'flow', x, y: fy, w: zw, h: Math.max(5, flowEnd - fy), cols: a.W > 130 ? 2 : 1, gutter: 6, auto: false, size: 6 * PTMM, maxSize: Math.min(3.4, 2.8 * Math.max(1, s * 0.8)), minSize: 6 * PTMM, fill: 'navy', text: copy.back || '', bind: 'back' };
       // 6pt로도 뒷면에 다 안 들어가면: 옆면(로고·제품명과 아이콘 사이)으로 흰 글자로 이어서 씀
-      if (copy.back && !flowFits(KF)) KF.more = sideRoom([L, R], x, fy, 'white');
+      // 바코드 옆 빈 자리(같은 면)를 먼저 이어 쓰는 칸으로
+      const barEl = E.find(q => q.role === 'barcode' && q.blk === 'K-foot');
+      if (barEl) {
+        const bb = elBox(barEl, brand), others = E.filter(q => q.blk === 'K-foot' && q !== barEl).map(q => elBox(q, brand)).filter(b => b.y < bb.y + bb.h && b.y + b.h > bb.y && b.x > bb.x);
+        const rx0 = bb.x + bb.w + 3 * SM.k, rx1 = (others.length ? Math.min(...others.map(b => b.x)) - 3 * SM.k : x + zw);
+        if (rx1 - rx0 > 12) KF.more = [{ dx: rx0 - x, dy: bb.y - fy, w: rx1 - rx0, h: bb.h }];
+      }
+      if (copy.back && !flowFits(KF)) KF.more = [...(KF.more || []), ...sideRoom([L, R], x, fy, 'white')];
       E.push(KF);
       E.push(bar);
       if (copy.recycle !== false) E.push({ id: id(), blk: 'K-foot', type: 'recycle', role: 'recycle', material: copy.material || '종이', sub: copy.materialSub || '', subPt: copy.materialSubPt || 0, x: K.x1 - m - rw, y: ry, w: rw, fill: 'black' });
