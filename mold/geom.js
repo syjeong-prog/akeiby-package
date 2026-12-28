@@ -58,8 +58,11 @@ class Body {
     const L = Math.min(W * .24, H * .24); this.rb = Math.min((b.bottom_radius_ratio == null ? .08 : b.bottom_radius_ratio) * W, L); this.rs = Math.min((b.shoulder_radius_ratio == null ? .1 : b.shoulder_radius_ratio) * W, L);
     const raw = pr.map(p => [W / 2 * p[1], p[0] * H]); if (raw[0][1] > 0) raw.unshift([raw[0][0], 0]); if (raw[raw.length - 1][1] < H) raw.push([raw[raw.length - 1][0], H]);
     if (s.type === 'fluted' && s.domed && raw.length > 2) raw.splice(0, raw.length, ...smooth(raw));
-    this.raw = raw; this.edge = fillet([[0, 0], ...raw, [0, H]], [0, this.rb, ...raw.slice(1, -1).map(() => Math.max(this.rs, W * .12)), this.rs, 0]).slice(1, -1);
     this.domed = this.ty === 'fluted' && !!s.domed;
+    const mkEdge = () => fillet([[0, 0], ...raw, [0, H]], [0, this.rb, ...raw.slice(1, -1).map(() => Math.max(this.rs, W * .12)), this.rs, 0]).slice(1, -1);
+    // 바닥 모서리를 둥글려도 실제 최대 폭이 치수(W)와 같게
+    const wide = Math.max(...(this.domed ? [Body.at(raw, this.rb), ...raw.filter(p => p[1] >= this.rb).map(p => p[0])] : mkEdge().map(p => p[0]))), fx = W / 2 / wide; raw.forEach(p => { p[0] *= fx; });
+    this.raw = raw; this.edge = mkEdge();
     if (this.ty === 'fluted') {
       const n = this.n = Math.max(5, Math.round(s.count || 10)); let d = (s.flute_depth_ratio || .05) * 2;
       const g = d => { const Rv = 1 - d, a = Rv * sin(PI / n), sag = 1 - Rv * cos(PI / n); return [a, sag]; };
@@ -71,7 +74,7 @@ class Body {
   static at(P, z) { for (let i = 1; i < P.length; i++) { const a = P[i - 1], b = P[i]; if (z >= a[1] && z <= b[1] && b[1] > a[1]) return a[0] + (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]); } return z > P[P.length - 1][1] ? P[P.length - 1][0] : P[0][0]; }
   w(z) { return Math.max(Body.at(this.edge, Math.min(Math.max(z, .002), this.H - .002)), .05); }
   lobe(z) {
-    const w = this.lin(z); let r = this.k * w; const c = w - r, zc = this.H - this.rt; if (z > zc) r = Math.min(r, this.rt * sqrt(Math.max(0, 1 - ((z - zc) / this.rt) ** 2)));
+    const w = this.lin(z); let r = this.k * w; const c = w - r, zc = this.H - this.rt; if (z > zc) r *= sqrt(Math.max(0, 1 - ((z - zc) / this.rt) ** 2));   // 옆선 폭에 맞춰 줄여야 단차가 없음
     const rb = Math.min(this.rb, r * .9); if (z < rb) r -= rb - sqrt(Math.max(0, rb * rb - (rb - z) ** 2)); return [c, Math.max(r, .01)];
   }
   par(z) { if (this.domed) { const [c, r] = this.lobe(z); return [c, r, c + .02 * this.W]; } const w = this.w(z); if (this.ty === 'fluted') return [(1 - this.k) * w, this.k * w, (1 - this.k) * w + .01 * w]; return [w, w * this.dr, Math.min((this.sec.corner_ratio || .12) * 2 * w, w * this.dr * .98)]; }
@@ -83,7 +86,8 @@ class Body {
     const r = Math.max(Math.min(c - ins, w, d), .01), t = Math.min(cx > 1e-9 ? w / cx : 1e9, sy > 1e-9 ? d / sy : 1e9), X = t * cx, Y = t * sy; if (X <= w - r || Y <= d - r) return t;
     const px = w - r, py = d - r, B = px * cx + py * sy; return B + sqrt(Math.max(0, B * B - (px * px + py * py - r * r)));
   }
-  irho(z, th) { const z2 = z > this.H / 2 ? Math.min(z + this.t, this.H) : Math.max(z - this.tb, .01); return Math.min(this.rho(z, th, this.t), this.rho(z2, th, this.t)); }
+  irho(z, th) { const q = Math.min(1, Math.max(0, z / this.H * 2 - .5)), z2 = Math.min(Math.max(z - this.tb + q * (this.t + this.tb), .01), this.H);   // 아래는 바닥, 위는 어깨 두께. 가운데서 이어서 단차 없음
+    return Math.min(this.rho(z, th, this.t), this.rho(z2, th, this.t)); }
   ring(z, inner, M = this.M) { const o = []; for (let i = 0; i < M; i++) { const t = 2 * PI * i / M, r = inner ? this.irho(z, t) : this.rho(z, t); o.push([r * cos(t), r * sin(t)]); } return o; }
   ext(z) { const [a, b] = this.par(z); if (this.ty !== 'fluted') return [a, b]; let x = 0, y = 0; for (const p of this.ring(z)) { x = Math.max(x, p[0]); y = Math.max(y, p[1]); } return [x, y]; }
   zs(n = 70) { const H = this.H, e = Math.min(.2, 8 / H), m = Math.floor(n / 3), s = new Set(); for (let i = 0; i <= n; i++) s.add(H * i / n); for (let i = 0; i < m; i++) { s.add(H * e * (i / m) ** 2); s.add(H - H * e * (i / m) ** 2); } return [...s].sort((a, b) => a - b); }
