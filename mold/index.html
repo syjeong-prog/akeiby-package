@@ -65,10 +65,11 @@ output{float:right;color:var(--ink)}
     <button class="btn" id="bScan" hidden>Claude로 사진 다시 읽기</button><p class="note" id="scanMsg" role="status"></p>
   </section>
   <section class="step"><h2><b>2</b>용량과 필수사항</h2>
-    <label for="fill">내용량 (ml)</label><input id="fill" type="number" min="1" max="5000" step="any" inputmode="decimal">
+    <label for="fill">용량 (ml)</label><input id="fill" type="number" min="1" max="5000" step="any" inputmode="decimal">
     <label for="must">필수사항 (한 줄에 하나씩)</label><textarea id="must" placeholder="전체 높이 15cm 이하&#10;펌프는 잠금 기능 포함&#10;재질은 PET"></textarea>
     <div class="read" id="read" hidden></div>
     <label class="chk" for="low"><input type="checkbox" id="low">스프레이·마개를 최대한 낮게</label>
+    <label class="chk" for="empty"><input type="checkbox" id="empty">공병으로 출시 (내용물 충전 없음)</label>
     <details id="dSize"><summary>크기를 직접 정하기</summary><div class="row">
       <div><label for="w">본체 폭 (mm)</label><input id="w" type="number" min="10" step="any" placeholder="자동"></div><div><label for="h">본체 높이 (mm)</label><input id="h" type="number" min="10" step="any" placeholder="자동"></div>
       <div><label for="maxH">전체 높이 제한</label><input id="maxH" type="number" min="10" step="any" placeholder="없음"></div><div><label for="maxC">마개 높이 제한</label><input id="maxC" type="number" min="5" step="any" placeholder="없음"></div></div>

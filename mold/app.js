@@ -4,7 +4,7 @@ const EMB = /^#in-([0-9a-f]{6})$/i.exec(location.hash); let HOST = null; if (EMB
 const CLA = HOST ? HOST.claude : window.claude;
 const $ = i => document.getElementById(i), KEY = 'bottle-drawing-v1', NS = 'http://www.w3.org/2000/svg', clone = o => JSON.parse(JSON.stringify(o)), clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const NAMES = {mist: ['칼라', '슬리브', '버튼'], lotion: ['칼라', '목', '펌프 헤드'], cap: ['캡'], dropper: ['칼라', '고무 벌브'], trigger: ['칼라', '몸통']};
-const DEF = {name: '50ml 세로 볼륨 미스트 용기 (예시)', doc: 'BT01', fill: 50, head: 14, w: '', h: '', maxH: '', maxC: '', low: true, must: '스프레이 높이는 최대한 낮게\n고리는 본체 일체형', sec: 'fluted', count: 10, depth: 5.4, domed: true, dr: 60, cr: 12, rb: 10, rs: 12, loop: true, hole: 3.2, kr: true, ct: 'mist', neck: 'auto', desc: '', oc: true, tool: false, mat: 'PP', color: '반투명 유백', qty: '', proc: '', wall: 1, fin: '외면 유광', notes: '', demo: true,
+const DEF = {name: '50ml 세로 볼륨 미스트 용기 (예시)', doc: 'BT01', fill: 50, head: 14, w: '', h: '', maxH: '', maxC: '', low: true, empty: false, must: '스프레이 높이는 최대한 낮게\n고리는 본체 일체형', sec: 'fluted', count: 10, depth: 5.4, domed: true, dr: 60, cr: 12, rb: 10, rs: 12, loop: true, hole: 3.2, kr: true, ct: 'mist', neck: 'auto', desc: '', oc: true, tool: false, mat: 'PP', color: '반투명 유백', qty: '', proc: '', wall: 1, fin: '외면 유광', notes: '', demo: true,
   m: {cx: 450, bottom: 900, top: 460, hw: 195, prof: [[0, 1], [1, .87]], stack: [[176, 108], [129, 33], [117, 102]], cap: [258, 235]}};
 let S = clone(DEF), photo = null, model = null, pages = null, tab = 0, zoom = 1, hist = [], sample = null, dl = null, ctl = null, timer = 0, saveT = 0, fontsOk = false, probs = [];
 const toast = t => { const e = $('toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), 3200); };
@@ -21,6 +21,7 @@ function readMust(t) {
     if (/전체|전고|총\s*(높이|길이)/.test(ctx)) { r.maxH = q; say.push(`전체 높이 ${q}mm 이하`); } else if (/(스프레이|펌프|마개|캡|뚜껑|스포이드|버튼|헤드)/.test(ctx) && /높이|길이|낮/.test(ctx + after)) { r.maxC = q; say.push(`마개 높이 ${q}mm 이하`); } else if (/구멍/.test(ctx)) { r.hole = q; say.push(`고리 구멍 ${q}mm`); } else if (/두께/.test(ctx)) { if (q <= 4) { r.wall = q; say.push(`살두께 ${q}mm`); } } else if (/라벨|로고|글자|인쇄/.test(ctx)) continue; else if (/폭|너비|지름|직경|외경/.test(ctx)) { r.w = q; say.push(`본체 폭 ${q}mm`); } else if (/높이|키/.test(ctx)) { r.h = q; say.push(`본체 높이 ${q}mm`); }
   }
   if (/(스프레이|펌프|마개|캡|뚜껑)[^\n]*(낮|짧)/.test(t) && !r.maxC) { r.low = true; say.push('마개를 최대한 낮게'); }
+  if (/공병|빈\s*(병|용기)/.test(t)) { r.empty = true; say.push('공병으로 출시'); }
   const mt = t.match(/\b(PETG|PCTG|PET|HDPE|LDPE|PP|PE)(?![A-Za-z])/i); if (mt) { r.mat = mt[1].toUpperCase(); say.push('재질 ' + r.mat); } return {r, say};
 }
 function applyMust(set) { const {r, say} = readMust(S.must); if (set) for (const k in r) S[k] = r[k]; $('read').hidden = !say.length; $('read').textContent = '계산에 반영했어요: ' + say.join(', '); }
@@ -32,7 +33,7 @@ function spec(neck) {
   return {product_name: S.name || '용기', doc_no: S.doc || 'DWG', date: today(), fill_ml: clamp(+S.fill || 50, 1, 5000), headspace_pct: +S.head, size: {width_mm: +S.w || 0, height_mm: +S.h || 0}, limits: {max_total_height_mm: +S.maxH || 0},
     body: {height_ratio: (m.bottom - m.top) / W, profile: m.prof, bottom_radius_ratio: S.rb / 100, shoulder_radius_ratio: S.rs / 100, section: secs[S.sec], wall_mm: +S.wall || 1, material: S.mat, color: S.color, finish: S.fin, process: S.proc || (/^PET$/i.test(S.mat) ? 'PET 스트레치 블로우' : '압출 블로우')},
     neck: {finish: nk}, closure: {type: S.ct, max_height_mm: maxC, stack_ratio: m.stack.map((s, i) => [nameFor(i), s[0] / W, s[1] / W]), desc: S.desc ? (/\d\/\d/.test(S.desc) ? S.desc : nk + ', ' + S.desc) : '', tooling: S.tool ? '신규 금형' : '구매품'},
-    overcap: {enabled: S.oc, od_ratio: m.cap[0] / W, height_ratio: m.cap[1] / W}, loop: {enabled: S.loop, hole_mm: +S.hole || 3.2, keyring: S.kr}, must: linesOf(S.must), notes: linesOf(S.notes), quantity: S.qty};
+    overcap: {enabled: S.oc, od_ratio: m.cap[0] / W, height_ratio: m.cap[1] / W}, loop: {enabled: S.loop, hole_mm: +S.hole || 3.2, keyring: S.kr}, must: linesOf(S.must), notes: linesOf(S.notes), quantity: S.qty, empty: !!S.empty};
 }
 const AUTO = {mist: ['18/410', '20/410', '24/410'], lotion: ['24/410', '28/410', '33/400'], cap: ['18/410', '20/410', '24/410', '28/410', '33/400', '38/400'], dropper: ['18/400', '20/400'], trigger: ['28/400', '28/410']};
 function build() {
@@ -81,7 +82,7 @@ $('zI').onclick = () => { zoom = Math.min(8, zoom * 1.4); layout(); }; $('zO').o
 const ro = new ResizeObserver(() => layout()); ro.observe($('wrap'));
 
 /* ---- 입력 칸 ---- */
-const F = ['name', 'doc', 'fill', 'head', 'w', 'h', 'maxH', 'maxC', 'low', 'must', 'count', 'depth', 'domed', 'dr', 'cr', 'rb', 'rs', 'loop', 'hole', 'kr', 'ct', 'neck', 'desc', 'oc', 'tool', 'mat', 'color', 'qty', 'proc', 'wall', 'fin', 'notes'];
+const F = ['name', 'doc', 'fill', 'head', 'w', 'h', 'maxH', 'maxC', 'low', 'empty', 'must', 'count', 'depth', 'domed', 'dr', 'cr', 'rb', 'rs', 'loop', 'hole', 'kr', 'ct', 'neck', 'desc', 'oc', 'tool', 'mat', 'color', 'qty', 'proc', 'wall', 'fin', 'notes'];
 $('neck').innerHTML = '<option value="auto">자동</option>' + Geom.neckList().map(n => `<option>${n}</option>`).join('');
 function form() {
   F.forEach(k => { const e = $(k); if (e === document.activeElement && e.type !== 'checkbox') return; if (e.type === 'checkbox') e.checked = !!S[k]; else e.value = S[k] == null ? '' : S[k]; }); document.querySelectorAll('#sec button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === S.sec));
@@ -125,7 +126,7 @@ addEventListener('paste', e => { const f = [...e.clipboardData.files].find(f => 
 const msg = t => { $('scanMsg').textContent = t; };
 async function take(f) {
   const u = URL.createObjectURL(f); try { await setPhoto(u); } catch (e) { return toast('이 사진은 열 수 없어요. JPG나 PNG로 바꿔 주세요'); } finally { URL.revokeObjectURL(u); } if (ctl) ctl.abort();
-  const was = S.demo; hist = []; if (was) Object.assign(S, {demo: false, name: '', must: S.must === DEF.must ? '' : S.must, low: false, loop: false, oc: false, sec: 'round', color: '', mat: ''}); S.demo = false; tab = 0; zoom = 1; tabsUi();
+  const was = S.demo; hist = []; if (was) Object.assign(S, {demo: false, name: '', must: S.must === DEF.must ? '' : S.must, low: false, empty: false, loop: false, oc: false, sec: 'round', color: '', mat: ''}); S.demo = false; tab = 0; zoom = 1; tabsUi();
   const r = Detect.run(photo.el, photo.w, photo.h); if (r && r.conf) { use(r); msg('사진에서 윤곽을 찾았어요. 점을 끌어 맞춰 주세요.'); } else { const h = photo.h * .45, w = Math.min(photo.w * .3, h * .7); S.m = {cx: photo.w / 2, bottom: photo.h * .88, top: photo.h * .88 - h, hw: w / 2, prof: [[0, 1], [1, .95]], stack: Geom.STACK[S.ct].map(x => [x[1] * w, x[2] * w]), cap: [w * .7, w * .7]}; msg('윤곽을 자동으로 찾지 못했어요. 점을 끌어 용기에 맞춰 주세요.'); }
   if (!S.name) S.name = `${S.fill}ml 용기`; applyMust(true); layout(); change(); if (sample) scan();
 }
