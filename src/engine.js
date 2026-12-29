@@ -326,10 +326,19 @@
     });
     return { from, to, text, selStart: from + s0, selEnd: from + s1 };
   }
-  // 번호 항목 정렬 (el.items): 'lines' = 1. 2. 3.을 한 줄씩, 'join' = 이어진 번호 항목을 한 문단으로 붙여 씀. 없으면 입력한 그대로
+  // 번호 항목 정렬 (el.items): 'lines' = 1. 2. 3.을 한 줄씩, 'join' = 이어진 번호 항목·[항목 이름]을 한 문단으로 붙여 씀. 없으면 입력한 그대로
   function itemsMode(markup, mode) {
     if (mode === 'lines') return markup.split('\n').map(l => /^\s*\d+\.\s/.test(l) ? l.split(/\s+(?=\d{1,2}\.\s)/).join('\n') : l).join('\n');
-    if (mode === 'join') { const out = []; for (const l of markup.split('\n')) { if (/^\s*\d+\.\s/.test(l) && out.length && /^\s*\d+\.\s/.test(out[out.length - 1])) out[out.length - 1] = out[out.length - 1].replace(/\s+$/, '') + ' ' + l.trim(); else out.push(l); } return out.join('\n'); }
+    if (mode === 'join') {
+      // 번호 항목끼리, [항목 이름]끼리(바로 아래 이어진 주소 같은 줄도) 한 문단으로. 빈 줄·제목·소비자 상담 문구에서는 끊음. \u0001 = 이어 붙인 [항목 이름] 앞 표시(글꼴용)
+      const out = []; let run = '';
+      for (const l of markup.split('\n')) {
+        const t = l.trim(), cs = CS_RE.test(t), k = /^\d+\.\s/.test(t) ? 'num' : /^\[[^\]]+\]/.test(t) && !cs ? 'kv' : run === 'kv' && t && !cs && !/^(##|[-•·※●*])/.test(t) ? 'tail' : '';
+        if (k && (k === run || k === 'tail')) out[out.length - 1] = out[out.length - 1].replace(/\s+$/, '') + ' ' + (k === 'kv' ? '\u0001' : '') + t;
+        else { out.push(l); run = k; }
+      }
+      return out.join('\n');
+    }
     return markup;
   }
   function flowBlocks(markup, fonts, items) {
@@ -341,7 +350,7 @@
       if (!l) { B.push({ kind: 'gap' }); continue; }
       let m;
       if ((m = /^##\s*(.*)$/.exec(l))) B.push({ kind: 'head', runs: [{ t: m[1].replace(/\*\*/g, ''), font: FH }] });
-      else if ((m = /^(\[[^\]]+\])\s*(.*)$/.exec(l))) B.push({ kind: 'kv', runs: [{ t: m[1] + ' ', font: FK }, ...emph(m[2], FB)] });
+      else if ((m = /^(\[[^\]]+\])\s*(.*)$/.exec(l))) B.push({ kind: 'kv', runs: l.split('\u0001').flatMap(q => { const n = /^(\[[^\]]+\])\s*(.*)$/.exec(q); return [{ t: n[1] + ' ', font: FK }, ...emph(n[2], FB)]; }) });
       else if ((m = /^(\d+\.|[-•·※●])\s*(.*)$/.exec(l))) B.push({ kind: 'item', mark: m[1], runs: emph(m[1] + ' ' + m[2], FB) });
       else B.push({ kind: 'para', runs: emph(l, FB) });
     }
@@ -448,6 +457,7 @@
   // returns {ok, lines:[{col, y, x, line}], size, used}
   function flowLayout(el, size) {
     if (el.wrap || el.fit === true) return flowLayoutWrap(el, size);   // 자간 자동 맞춤도 같은 배치를 씀 (피할 자리는 wrap일 때만 있음)
+    if (el.items === 'join') return flowLayoutWrap({ ...el, fit: false }, size);   // 이어 쓴 긴 문단: 통째로 넘기지 않고 줄 단위로 다음 칸에 이어 씀 (칸마다 폭에 맞춰 줄바꿈)
     const ncol = el.cols || 1, gut = el.gutter || 5;
     const cw0 = (el.w - gut * (ncol - 1)) / ncol;
     // 칸 목록: 본 칸(여러 단) + 이어지는 칸(el.more: 본 칸 기준 dx/dy, 다른 면으로 이어짐)
