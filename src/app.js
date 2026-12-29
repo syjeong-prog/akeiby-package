@@ -763,6 +763,39 @@ function scaleSet(els, f, mode, anchor) {
     else scaleEl(el, f, ax + (b.x - ax) * f, ay + (b.y - ay) * f);
   }
 }
+// 여러 개를 한 덩어리로 돌리기: 묶음 가운데를 축으로 배치를 유지한 채 시계 방향 d° (90 단위)
+const ROT90 = ['text', 'logo', 'icon', 'barcode', 'art', 'rect', 'box'], NOROT = ['rect', 'box', 'cont'];   // 90°도 되는 것 / 각도 값 없이 자리·가로세로만 바뀌는 것
+const rotOf = els => { const r = [...new Set(els.filter(x => !NOROT.includes(x.type)).map(x => x.rot || 0))]; return r.length > 1 ? null : r[0] || 0; };   // 각도가 서로 다르면 null
+function rotateSet(els, d) {
+  d = ((d % 360) + 360) % 360; if (!d) return;
+  const G = boxOf(els), gx = G.x + G.w / 2, gy = G.y + G.h / 2, c = [1, 0, -1, 0][d / 90], s = [0, 1, 0, -1][d / 90];
+  for (const el of els) {
+    const b = Engine.elBox(el, BRAND), dx = b.x + b.w / 2 - gx, dy = b.y + b.h / 2 - gy;
+    delete el.after;
+    if (!NOROT.includes(el.type)) { el.rot = ((el.rot || 0) + d) % 360; if (!el.rot) delete el.rot; }
+    else if (d % 180) [el.w, el.h] = [el.h, el.w];
+    primsOf(el); const n = Engine.elBox(el, BRAND);
+    el.x += gx + dx * c - dy * s - n.x - n.w / 2; el.y += gy + dx * s + dy * c - n.y - n.h / 2;
+  }
+}
+// 고른 것들을 d°만큼 돌림. 이어서 여러 번 돌리면 늘 처음 모습에서 다시 돌려서, 안전 영역에 맞춰 줄었던 크기가 쌓이지 않고 0°로 오면 원래대로 돌아옴
+function rotateSel(els, d) {
+  const now = () => JSON.stringify(els), m = S._rotMem, more = m && m.after === now();
+  const orig = more ? m.orig : now(), turn = ((more ? m.turn : 0) + d + 360) % 360;
+  snap();
+  if (more) JSON.parse(orig).forEach((o, i) => { for (const k of Object.keys(els[i])) delete els[i][k]; Object.assign(els[i], o); });
+  let want = 0;
+  if (turn) { blkOf(els); rotateSet(els, turn); want = boxOf(els).w; }
+  render(); inspector(); save();
+  S._rotMem = { after: now(), orig, turn };
+  if (want && boxOf(els).w < want - 0.05) toast('돌린 모양이 안전 영역보다 커서 크기를 줄여 맞췄어요 (되돌리기: ↶)', 3500);
+}
+function rotBar(els) {
+  if (!els.length) return '';
+  const r = rotOf(els), all = els.every(x => ROT90.includes(x.type)), o = (v, t, on) => `<option value="${v}"${on ? ' selected' : ''}>${t}</option>`;
+  return `<label>회전</label><select id="gRot">` + (r == null ? '<option value="" selected disabled>각도가 서로 달라요</option>' + (all ? [90, 180, 270] : [180]).map(v => o(v, `지금에서 ${v}° 더 돌리기`)).join('') : (all ? [0, 90, 180, 270] : [0, 180]).map(v => o(v, v + '°', v === r)).join('')) + '</select>'
+    + (all ? '' : '<p class="note">뒷면 문안·분리배출·식품용 마크·올린 파일이 섞여 있으면 180°만 돌릴 수 있어요.</p>');
+}
 function snapLines(skip) {
   const a = S.a, X = [], Y = [];
   for (const c of a.cols) X.push(c.x0, c.x1, (c.x0 + c.x1) / 2);
@@ -1003,7 +1036,7 @@ function inspector() {
     const els = selEls(), mov = els.filter(x => !x.lock), G = mov.length ? boxOf(mov) : { w: 0, h: 0 };
     const grouped = mov.length > 1 && mov.every(x => x.grp && x.grp === mov[0].grp);
     box.innerHTML = `<h2 class="ih">${els.length}개 선택${grouped ? ' <span class="note">· 그룹</span>' : ''}</h2><p class="note">⇧+클릭으로 더하거나 빼요 · 빈 곳 끌기로 범위 선택 · 오른쪽 아래 점을 끌면 같이 커지고 작아져요.</p>`
-      + `<label>크기 조절</label><div class="row"><div><label>가로 mm</label><input type="number" id="gW" step="0.5" value="${G.w.toFixed(1)}"></div><div><label>세로 mm</label><input type="number" id="gH" step="0.5" value="${G.h.toFixed(1)}"></div></div>`
+      + rotBar(mov) + `<label>크기 조절</label><div class="row"><div><label>가로 mm</label><input type="number" id="gW" step="0.5" value="${G.w.toFixed(1)}"></div><div><label>세로 mm</label><input type="number" id="gH" step="0.5" value="${G.h.toFixed(1)}"></div></div>`
       + `<div class="row" style="margin-top:6px"><button class="btn alt" data-sc="0.9">−10%</button><button class="btn alt" data-sc="0.95">−5%</button><button class="btn alt" data-sc="1.05">+5%</button><button class="btn alt" data-sc="1.1">+10%</button></div>`
       + `<label class="chk"><input type="checkbox" id="scEach"${S.scEach ? ' checked' : ''}> 각자 제자리에서 크기 바꾸기 <span class="note">(끄면 배치를 유지한 채 묶음으로)</span></label>`
       + alignBar(true) + `<label>색 (한꺼번에)</label>${sw('fill', '')}` + (els.some(x => x.type === 'text') ? weightBar('') : '')
@@ -1015,6 +1048,7 @@ function inspector() {
     $('scEach').onchange = e => { S.scEach = e.target.checked; };
     box.querySelectorAll('[data-wt]').forEach(b => b.onclick = () => { snap(); for (const x of mov) if (x.type === 'text') x.font = b.dataset.wt; render(); inspector(); save(); });
     box.querySelectorAll('[data-sc]').forEach(b => b.onclick = () => { snap(); blkOf(mov); scaleSet(mov, +b.dataset.sc, mode(), 'c'); render(); inspector(); save(); });
+    if ($('gRot')) $('gRot').onchange = e => { const v = +e.target.value, r = rotOf(mov); rotateSel(mov, r == null ? v : v - r); };
     const setWH = (v, k) => { if (!(v > 0)) return; snap(); scaleSet(mov, v / (k === 'w' ? G.w : G.h), mode(), 'tl'); render(); inspector(); save(); };
     $('gW').onchange = e => setWH(parseFloat(e.target.value), 'w'); $('gH').onchange = e => setWH(parseFloat(e.target.value), 'h');
     const act = { dup, del, group, ungroup, lock: () => { snap(); for (const x of mov) { x.lock = true; x.ulock = true; } setSel([]); render(); inspector(); save(); toast('잠갔어요. 잠긴 요소를 누르면 풀 수 있어요'); } };
