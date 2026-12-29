@@ -776,7 +776,7 @@
     const k = Math.max(0.3, Math.min(2, effW(a) / 100)); return { h: 8 * k, v: 11 * k, k };
   }
   function buildTemplate(a, copy, brand, opt) {
-    if (a.lay) return buildLay(a, copy, brand);
+    if (a.lay) return brand.template === 'simpleef' ? buildSimpleefLay(a, copy, brand) : buildLay(a, copy, brand);
     if (brand.template === 'simpleef') return buildSimpleef(a, copy, brand);
     opt = opt || {};
     const LR = brand.logo.h / brand.logo.w;
@@ -955,6 +955,16 @@
     E.push(...pantoneChip(a, brand));
     return E;
   }
+  // 묶음을 면 한가운데를 축으로 180° 뒤집음 (상자를 돌렸을 때 바로 읽히게)
+  function flipFace(list, c, brand) {
+    const sx = c.x0 + c.x1, sy = c.y0 + c.y1; stack(list, brand);
+    for (const q of list) prims(q, brand);
+    for (const q of list) {
+      const b = elBox(q, brand), m = r => ({ ...r, dx: q.w - r.dx - r.w, dy: q.h - r.dy - r.h });
+      q.x += sx - 2 * b.x - b.w; q.y += sy - 2 * b.y - b.h; q.rot = ((q.rot || 0) + 180) % 360; q.flip = true;
+      if (q.avoid) q.avoid = q.avoid.map(m); if (q.more) q.more = q.more.map(m);
+    }
+  }
   /* ---------------- 가로 배치 (아케이바이): 칼선을 눕힌 채 긴 방향으로 글자가 읽히게 ---------------- */
   function buildLay(a, copy, brand) {
     const LR = brand.logo.h / brand.logo.w, SM = safe(a), E = [], pt = v => v * PTMM, U = upright(a);
@@ -1029,15 +1039,7 @@
       E.push(KF);
     }
     // 뒷면은 상자를 옆으로 돌렸을 때 바로 읽히게 180° 뒤집음
-    if (K) {
-      const list = E.slice(k0), sx = K.x0 + K.x1, sy = K.y0 + K.y1; stack(list, brand);
-      for (const q of list) prims(q, brand);
-      for (const q of list) {
-        const b = elBox(q, brand), m = r => ({ ...r, dx: q.w - r.dx - r.w, dy: q.h - r.dy - r.h });
-        q.x += sx - 2 * b.x - b.w; q.y += sy - 2 * b.y - b.h; q.rot = ((q.rot || 0) + 180) % 360; q.flip = true;
-        if (q.avoid) q.avoid = q.avoid.map(m); if (q.more) q.more = q.more.map(m);
-      }
-    }
+    if (K) flipFace(E.slice(k0), K, brand);
     // 왼쪽 끝 판: 로고 (세로 배치에서 뚜껑 로고와 같은 자리·방향)
     if (a.lid) { const L = a.lid, w = Math.min((L.y1 - L.y0) * 0.6, (L.x1 - L.x0) * 0.5 / LR); E.push({ id: id(), type: 'logo', x: (L.x0 + L.x1) / 2 - w / 2, y: (L.y0 + L.y1) / 2 - w * LR / 2, w, fill: 'white', rot: L.on === 'back' ? 90 : 270 }); }
     E.push(...pantoneChip(a, brand));
@@ -1181,6 +1183,105 @@
     return E;
   }
   // 팬톤(별색) 표기: 칼선 밖 오른쪽 위. 브랜드마다 brand.chips 순서대로 가로로 (아케이바이: 2736C 하나)
+  /* ---------------- template: 심플리프 긴 상자 (가로형_예시_단상자 200×60×40mm 기준, 칼선은 누운 채로) ---------------- */
+  // 앞면·윗면(큰 SIMPLEEF)은 바로, 뒷면은 180° 뒤집어서. 아랫면(바코드)은 뒷면 쪽에 붙어 있으면 뒷면처럼 뒤집음
+  function buildSimpleefLay(a, copy, brand) {
+    // 팬톤 칩: 오른쪽 여백이 좁아 그림을 덮게 되면, 위쪽 여백에 작은 칩을 한 줄로
+    const chipRow = (a, brand, B) => {
+      const std = pantoneChip(a, brand), bx = { x0: a.bbox.x0 - B, y0: a.bbox.y0 - B, x1: a.bbox.x1 + B, y1: a.bbox.y1 + B };
+      if (!std.some(q => { prims(q, brand); const b = elBox(q, brand); return b.x < bx.x1 && b.x + b.w > bx.x0 && b.y < bx.y1 && b.y + b.h > bx.y0; })) return std;
+      const sz = Math.max(3, Math.min(8, bx.y0 - 4)), y = Math.max(0.5, bx.y0 - 1.5 - sz), out = []; let x = bx.x0 + 12;
+      for (const k of brand.chips) {
+        const c = brand.colors[k] || {}, lab = c.label || k.toUpperCase(), short = c.spot ? lab.replace(/^PANTONE\s*/, '').replace(/\s+/g, '') : lab, sub = c.spot ? lab : 'K 100%', p = sz * 0.36, q = sz * 0.28;
+        out.push({ id: id(), type: 'rect', role: 'chip', layer: 'info', x, y, w: sz, h: sz, fill: k },
+          T({ role: 'chip', layer: 'info', x: x + sz * 1.25, base: y + sz * 0.42, size: p, font: 'pt-b', track: 0, lh: 1, fill: k, text: short }),
+          T({ role: 'chip', layer: 'info', x: x + sz * 1.25, base: y + sz * 0.9, size: q, font: 'pt-m', track: 0, lh: 1, fill: 'black', text: sub }));
+        x += sz * 1.25 + Math.max(runWidth('pt-b', short, p, 0), runWidth('pt-m', sub, q, 0)) + sz;
+      }
+      return out;
+    };
+    const E = [], B = 3, pt = v => v * PTMM, A = n => brand.art[n];
+    const col = r => a.cols.find(c => c.role === r), F = col('front'), K = col('back'), sides = a.cols.filter(c => c.role === 'left' || c.role === 'right');
+    const near = (p, q) => Math.abs(p - q) < 1.5;
+    // 앞면 바로 위 = 윗면(글자), 바로 아래 = 아랫면(바코드). 한쪽만 붙어 있으면 나머지가 다른 쪽
+    const up = F && sides.find(c => near(c.y1, F.y0)), dn = F && sides.find(c => near(c.y0, F.y1));
+    const SB = up || sides.find(c => c !== dn), SA = dn || sides.find(c => c !== SB);
+    // 바탕: 면 색 띠가 양 끝 날개까지 쭉 이어짐
+    const bx = a.bbox.x0 - B, bw = a.bbox.x1 - a.bbox.x0 + 2 * B, ys0 = Math.min(...a.cols.map(c => c.y0)), ys1 = Math.max(...a.cols.map(c => c.y1));
+    const band = (panel, y0, y1, fill) => E.push({ id: id(), type: 'rect', role: 'bg', panel, x: bx, y: y0, w: bw, h: y1 - y0, fill, lock: true });
+    const g0 = a.bbox.y0 < ys0 - 1, g1 = a.bbox.y1 > ys1 + 1;   // 풀칠 날개
+    // 위 띠가 아래 띠 밑으로 조금 들어가게 겹쳐서, 띠 사이에 흰 실선이 안 생기게 함
+    if (g0) band('glue', a.bbox.y0 - B, ys0 + 0.5, 'green'); if (g1) band('glue', ys1 - 0.5, a.bbox.y1 + B, 'green');
+    for (const c of a.cols.slice().sort((p, q) => p.y0 - q.y0)) {
+      const f = ({ front: 'green', back: 'green', left: 'orange', right: 'orange' })[c.role]; if (!f) continue;
+      const last = c.y1 >= ys1 - 0.1;
+      band(c.role, c.y0 - (c.y0 <= ys0 + 0.1 && !g0 ? B : 0), c.y1 + (!last ? 0.5 : g1 ? 0 : B), f);
+    }
+    const nameKo = copy.nameKo || '제품명', nameEn = (copy.nameEn || 'PRODUCT NAME').replace(/^simpleef\s+/i, '').toUpperCase();
+    const art = (name, x, y, w, o) => ({ id: id(), type: 'art', name, x, y, w, ...(o || {}) }), bar = (x, y, w, h, blk) => ({ id: id(), type: 'rect', x, y, w, h, fill: 'black', blk });
+    // 면 배율: 원본 면(200×60, 옆면 200×40) 대비. 남는 높이는 위아래로 똑같이
+    const fr = (c, h0) => { const W = c.x1 - c.x0, H = c.y1 - c.y0, s = Math.max(0.12, Math.min(H / h0, W / 200)); return { W, s, m: 6.35 * s, y: v => c.y0 + (H - h0 * s) / 2 + v * s }; };
+    const fitS = (font, t, size, track, w) => size * Math.min(1, w / (runWidth(font, t, size, track) || 1));   // 이름이 길면 줄여서 한 줄로
+    // 앞면: 로고 → 굵은 선 → 영문·국문 이름 → 얇은 선, 오른쪽에 도장
+    if (F) {
+      const { W, s, m, y } = fr(F, 60), x = F.x0 + m, L = W - 2 * m, sw = 39 * s, sx = F.x1 - m - sw, tw = sx - x - 4 * s;
+      const en = T({ x, base: y(41.34), size: fitS('pt-b', nameEn, pt(20.2) * s, -38, tw), font: 'pt-b', track: -38, lh: 1.0, fill: 'black', text: nameEn, bind: 'nameEn', caps: true, blk: 'F' });
+      const ko = T({ x, base: y(47.89), size: fitS('pt-s', nameKo, pt(14.66) * s, -34, tw), font: 'pt-s', track: -34, lh: 1.15, fill: 'black', text: nameKo, bind: 'nameKo', blk: 'F' });
+      ko.after = en.id; ko.gap = ko.y - en.y - en.size;
+      E.push(art('logo', x, y(7.3), 104.5 * s, { fill: 'black', blk: 'F' }), bar(x, y(30.2), L - 8.1 * s, 2.4 * s, 'F'), en, ko, bar(x, y(52.7), L - 27.8 * s, 0.4 * s, 'F'), art('stamp', sx, y(23.9), sw, { blk: 'F' }));
+    }
+    // 윗면: 큰 SIMPLEEF 가로 글자
+    if (SB) {
+      const { s } = fr(SB, 40), W0 = A('word'), w = 29.1 * s, h = w * W0.h / W0.w;   // 그림은 세로 글자라 90° 돌려 씀
+      E.push(art('word', (SB.x0 + SB.x1) / 2 - w / 2, (SB.y0 + SB.y1) / 2 - h / 2, w, { fill: 'black', rot: 90, blk: 'B' }));
+    }
+    const { back, cs } = splitCS(copy.back), k0 = E.length;
+    let KF = null;
+    // 뒷면: 굵은 선 → 영문(왼쪽)·국문(오른쪽) → 얇은 선 → 문안 두 단 → 얇은 선·굵은 선
+    if (K) {
+      const { W, s, m, y } = fr(K, 60), x = K.x0 + m, L = W - 2 * m, size = pt(7.84) * s, min = Math.min(size, pt(5));
+      const ens = fitS('pt-b', nameEn, pt(13.68) * s, -38, L * 0.56), kos = fitS('pt-s', nameKo, pt(9.93) * s, -34, L * 0.4);
+      const fy = y(22.3) - size * 0.88;
+      KF = { id: id(), blk: 'K', type: 'flow', x, y: fy, w: L, h: y(49.7) - fy, cols: 2, gutter: 5.4 * s, auto: true, size, maxSize: size, minSize: min, floor: min, lh: 1.276, track: -32, squeeze: -70,
+        fonts: { body: 'pt-s', head: 'pt-b', key: 'pt-s' }, headScale: 1, fill: 'black', text: back, bind: 'back' };
+      E.push(bar(x, y(6.4), L, 1.6 * s, 'K'),
+        T({ x, base: y(13.94), size: ens, font: 'pt-b', track: -38, lh: 1.0, fill: 'black', text: nameEn, bind: 'nameEn', caps: true, blk: 'K' }),
+        T({ x: x + L * 0.58, w: L * 0.42, align: 'right', base: y(13.5), size: kos, font: 'pt-s', track: -34, lh: 1.15, fill: 'black', text: nameKo, bind: 'nameKo', blk: 'K' }),
+        bar(x, y(16.7), L, 0.3 * s, 'K'), KF, bar(x, y(50.7), L, 0.3 * s, 'K'), bar(x, y(51.8), L, 1.6 * s, 'K'));
+    }
+    const kEnd = E.length;
+    // 아랫면: 왼쪽 아래 상담 문구, 오른쪽 아래 바코드, 그 왼쪽에 분리배출·식품용 마크
+    let free = null;
+    if (SA) {
+      const { s, m, y } = fr(SA, 40), base = y(33.4), H = base - y(6);
+      const bc = { id: id(), blk: 'A', type: 'barcode', role: 'barcode', code: copy.barcode || '', x: 0, y: 0, scale: Math.max(0.8, Math.min(2, 1.34 * s)) };
+      bc.hk = Math.max(0.35, Math.min(1, (H / bc.scale - 3.08) / 22.85));
+      const bb = elBox(bc, brand); bc.x = SA.x1 - m - bb.w; bc.y = Math.max(SA.y0 + 1, base - bb.h); E.push(bc);
+      let right = bc.x - 4 * s; const rw = Math.max(7, Math.min(18, 13 * s));
+      if (copy.recycle !== false) { const r = { id: id(), blk: 'A', type: 'recycle', role: 'recycle', material: copy.material || '종이', sub: copy.materialSub || '', subPt: copy.materialSubPt || 0, x: 0, y: 0, w: rw, fill: 'black' }, rb = recBox(r, brand); r.x += right - rb.x - rb.w; r.y += base - rb.y - rb.h; E.push(r); right -= rb.w + 2 * s; }
+      if (copy.food) { const r = E.find(q => q.role === 'recycle'), h = r ? recBox(r, brand).h : rw * 1.2, w = h * brand.food.w / brand.food.h; E.push({ id: id(), blk: 'A', type: 'food', role: 'food', x: right - w, y: base - h, w, h, fill: 'black' }); right -= w + 2 * s; }
+      const lines = cs.length ? cs : CS_DEFAULT, t = T({ x: SA.x0 + m, base: 0, size: pt(6.86) * s, lh: 1.603, font: 'pt-m', track: 0, fill: 'black', text: lines.join('\n'), role: 'cs', blk: 'A' });
+      prims(t, brand); const room = right - 3 * s - t.x; t.size = Math.max(Math.min(t.size, pt(4.5)), t.size * Math.min(1, room / t._w)); prims(t, brand);
+      t.y = base - t._h + t.size * (t.lh - 0.88 - 0.12); E.push(t);
+      free = { x: t.x + t._w + 6 * s, y: y(6), w: right - 6 * s - t.x - t._w, h: H };
+    }
+    // 아랫면이 앞면 아래에 붙어 있으면 바로, 뒷면 쪽이면 뒷면처럼 뒤집음
+    const turnA = SA && SA !== dn;
+    // 최소 크기로도 뒷면에 다 안 들어가면 아랫면 가운데 빈 자리로 이어서 씀 (뒷면과 읽는 방향이 같을 때만)
+    let more = null;
+    if (KF && turnA && back && free && free.w > 20 && !flowFits({ ...KF, size: KF.minSize, auto: false })) more = { x: SA.x0 + SA.x1 - free.x - free.w, y: SA.y0 + SA.y1 - free.y - free.h, w: free.w, h: free.h };
+    if (K) flipFace(E.slice(k0, kEnd), K, brand);
+    if (turnA) flipFace(E.slice(kEnd), SA, brand);
+    if (more) KF.more = [{ dx: more.x - KF.x, dy: more.y - KF.y, w: more.w, h: more.h, fill: 'black' }];
+    // 끝 판: 작은 로고. 원본처럼 오른쪽 끝, 오른쪽에 판이 없으면 왼쪽 끝
+    const P = a.bottom || a.lid;
+    if (P) {
+      const L0 = A('logoSmall'), pw = P.x1 - P.x0, ph = P.y1 - P.y0, w = Math.min(ph * 0.55, pw * 0.6 * L0.w / L0.h), h = w * L0.h / L0.w;
+      E.push(art('logoSmall', (P.x0 + P.x1) / 2 - w / 2, (P.y0 + P.y1) / 2 - h / 2, w, { fill: 'black', rot: (P === a.bottom) === (P.on !== 'back') ? 90 : 270 }));
+    }
+    E.push(...chipRow(a, brand, B));
+    return E;
+  }
   function pantoneChip(a, brand) {
     const keys = brand.chips || ['navy'], sz = 19, gap = 14, b = a.bbox, n = keys.length, need = n * sz + (n - 1) * gap;
     let x = b.x1 + 10, y = Math.max(6, b.y0);

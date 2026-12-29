@@ -99,8 +99,9 @@ for (const [el, fn] of [[drop, f => loadDie(f)], [$('dropPp'), f => loadDeck(f)]
   el.ondrop = e => { e.preventDefault(); el.classList.remove('on'); const f = e.dataTransfer.files[0]; if (f) fn(f); };
 }
 async function loadDie(f) { await setDie(f.name, new Uint8Array(await f.arrayBuffer()), true); }
-// 가로 배치는 아케이바이 디자인만 있음
-const canLay = () => BRAND.template !== 'simpleef';
+// 심플리프는 디자인이 두 가지: 기본(세로) · 긴 상자(가로 배치). 높이가 앞면 너비의 2.5배를 넘는 긴 상자는 긴 상자 디자인으로 시작
+const twoDesigns = () => BRAND.template === 'simpleef';
+function isLongBox(g, lying) { try { const a = lying ? Dieline.analyzeLying(g) : Dieline.analyze(g), W = lying ? a.H : a.W, H = lying ? a.W : a.H; return a.cols.length >= 4 && H / W >= 2.5; } catch (e) { return false; } }
 const cy0 = c => c.y0 ?? S.a.top, cy1 = c => c.y1 ?? S.a.bot;   // 면의 위·아래 (가로 배치는 면마다 다름)
 // act: 'turn' 칼선만 90° 돌리기 · 'h' 가로 배치로 · 'v' 세로 배치로
 async function setDie(name, bytes, auto, act) {
@@ -111,8 +112,8 @@ async function setDie(name, bytes, auto, act) {
     let hint = Dieline.dimsFromName(name), turned = false; const was = S.lay;
     // 눕혀 그린 칼선은 누운 그대로 가로 배치 (저장해 둔 작업을 열 때는 저장된 방향 그대로)
     const lying = auto && !act && Dieline.isLying(S.g);
-    if (act) S.lay = act === 'h'; else if (auto) S.lay = lying && canLay();
-    const spin = act === 'h' ? (was ? 0 : 270) : act === 'v' ? (was ? 90 : 0) : act === 'turn' || (lying && !S.lay) ? 90 : 0;
+    if (act) S.lay = act === 'h'; else if (auto) S.lay = twoDesigns() ? isLongBox(S.g, lying) : lying;
+    const spin = act === 'h' ? (was ? 0 : 270) : act === 'v' ? (was ? 90 : 0) : act === 'turn' || (lying && !S.lay) ? 90 : auto && S.lay && !lying ? 270 : 0;
     if (spin) {
       bytes = await Dieline.rotatePdf(PDFLib, bytes.slice(), spin); S.file = { name, bytes };
       S.g = await Dieline.readDieline(pdfjsLib, bytes.slice()); turned = true;
@@ -124,7 +125,7 @@ async function setDie(name, bytes, auto, act) {
     $('empty').style.display = 'none'; $('tools').hidden = false; $('zoomui').hidden = false;
     ['bAuto', 'bSync', 'bPdf', 'bAi', 'bPng', 'bSave'].forEach(i => $(i).disabled = false);
     fit();
-    if (auto) { autoLayout(); toast(S.a.warn && S.a.warn.scaled ? `칼선이 실제 크기의 ${Math.round(100 / S.a.warn.scaled)}%로 줄어 있어요. 100% 크기로 다시 저장해 넣어 주세요` : S.lay ? (act ? '가로 배치로 바꿨어요' : '가로로 누운 칼선이라 가로 배치로 앉혔어요 (세로 배치로 바꿀 수 있어요)') : turned ? (act === 'v' ? '세로 배치로 바꿨어요' : act ? '칼선을 90° 돌려서 다시 배치했어요' : '가로로 누운 칼선이라 90° 세워서 자동 배치했어요') : '칼선에 맞춰 자동 배치했어요 (되돌리기: ↶)', S.a.warn && S.a.warn.scaled ? 7000 : 3500); }
+    if (auto) { autoLayout(); toast(S.a.warn && S.a.warn.scaled ? `칼선이 실제 크기의 ${Math.round(100 / S.a.warn.scaled)}%로 줄어 있어요. 100% 크기로 다시 저장해 넣어 주세요` : twoDesigns() && act !== 'turn' ? (S.lay ? '긴 상자 디자인으로 앉혔어요 (‘기본’으로 바꿀 수 있어요)' : '기본 디자인으로 앉혔어요 (‘긴 상자’로 바꿀 수 있어요)') : S.lay ? (act ? '가로 배치로 바꿨어요' : '가로로 누운 칼선이라 가로 배치로 앉혔어요 (세로 배치로 바꿀 수 있어요)') : turned ? (act === 'v' ? '세로 배치로 바꿨어요' : act ? '칼선을 90° 돌려서 다시 배치했어요' : '가로로 누운 칼선이라 90° 세워서 자동 배치했어요') : '칼선에 맞춰 자동 배치했어요 (되돌리기: ↶)', S.a.warn && S.a.warn.scaled ? 7000 : 3500); }
     else render();
   } catch (e) { $('dieInfo').innerHTML = '<div class="warn">칼선을 읽지 못했어요: ' + esc(e.message) + '</div>'; }
 }
@@ -135,7 +136,9 @@ function dieInfo() {
   const LID = a.lay ? '왼쪽 끝 판' : '뚜껑', BOT = a.lay ? '오른쪽 끝 판' : '바닥';
   let h = `<div class="ok"><b>${esc(S.file.name)}</b><br>${a.lay ? '가로 배치 · ' : ''}${a.magMode ? 'M100 칼선 인식 · ' : ''}실측 W ${a.W.toFixed(1)} × D ${a.D.toFixed(1)} × H ${a.H.toFixed(1)} mm · ${LID} ${a.lid ? ROLES[a.lid.on] + '에 붙음' : '없음'} · ${BOT} ${a.bottom ? ROLES[a.bottom.on] + '에 붙음' : '없음'}</div>`;
   for (const w of a.warn || []) h += `<div class="warn">${esc(w)}${a.warn.scaled ? '' : ' — 칼선 실측값으로 작업해요. 칼선이 맞는지 확인해 주세요.'}</div>`;
-  h += '<table class="roles">' + a.cols.map((c, i) => `<tr><td>${c.w.toFixed(1)}mm 면</td><td><select data-col="${i}">${Object.entries(ROLES).map(([k, v]) => `<option value="${k}"${c.role === k ? ' selected' : ''}>${roleName(k)}</option>`).join('')}</select></td></tr>`).join('') + '</table><p class="note">면 역할이 틀리면 고른 뒤 ‘자동 배치’를 다시 누르세요.</p>' + (canLay() ? `<div class="row" style="margin-top:6px"><button class="btn${a.lay ? ' alt' : ''}" data-lay="v" aria-pressed="${!a.lay}">세로 배치</button><button class="btn${a.lay ? '' : ' alt'}" data-lay="h" aria-pressed="${!!a.lay}">가로 배치</button></div>` : '') + (a.lay ? '' : '<button class="btn alt" data-turn title="칼선이 누워 있는데 자동으로 서지 않았을 때">칼선 90° 돌리기</button>');
+  h += '<table class="roles">' + a.cols.map((c, i) => `<tr><td>${c.w.toFixed(1)}mm 면</td><td><select data-col="${i}">${Object.entries(ROLES).map(([k, v]) => `<option value="${k}"${c.role === k ? ' selected' : ''}>${roleName(k)}</option>`).join('')}</select></td></tr>`).join('') + '</table><p class="note">면 역할이 틀리면 고른 뒤 ‘자동 배치’를 다시 누르세요.</p>' + (!twoDesigns() ? `<div class="row" style="margin-top:6px"><button class="btn${a.lay ? ' alt' : ''}" data-lay="v" aria-pressed="${!a.lay}">세로 배치</button><button class="btn${a.lay ? '' : ' alt'}" data-lay="h" aria-pressed="${!!a.lay}">가로 배치</button></div>` : '') + (twoDesigns()
+    ? `<div class="dsRow"><button class="btn alt" data-turn title="칼선이 누워 있는데 자동으로 서지 않았을 때"${a.lay ? ' disabled' : ''}>칼선 90° 돌리기</button><div class="dsPick" role="group" aria-label="디자인 고르기"><span>디자인</span><div class="seg"><button type="button" data-lay="v" class="${a.lay ? '' : 'on'}" aria-pressed="${!a.lay}" title="넓은 상자용 기본 디자인">기본</button><button type="button" data-lay="h" class="${a.lay ? 'on' : ''}" aria-pressed="${!!a.lay}" title="너비가 좁고 긴 상자용 가로 디자인">긴 상자</button></div></div></div>`
+    : a.lay ? '' : '<button class="btn alt" data-turn title="칼선이 누워 있는데 자동으로 서지 않았을 때">칼선 90° 돌리기</button>');
   // 안전 여백: 비우면 자동(상자 크기에 비례). 숫자를 넣으면 그 값으로
   const dS = Engine.safe({ ...a, safeOv: null }, BRAND), ov = S.safeOv || {};
   const mf = (k, lab, ph) => `<label class="mgf">${lab}<input type="number" step="0.5" min="0" data-mg="${k}" value="${ov[k] != null ? ov[k] : ''}" placeholder="${ph}"></label>`;
@@ -477,7 +480,6 @@ for (const [inp, role, label] of [['fBarImg', 'barcode', '바코드']]) {
 const overBox = (p, q) => p.x < q.x + q.w - 0.2 && q.x < p.x + p.w - 0.2 && p.y < q.y + q.h - 0.2 && q.y < p.y + p.h - 0.2;
 function autoLayout() {
   if (!S.a) return;
-  if (S.lay && !canLay()) return setDie(S.file.name, S.file.bytes, true, 'v');   // 가로 배치가 없는 브랜드로 바꿨을 때
   formToCopy(); snap();
   const keep = S.els.filter(e => e.type === 'image');   // uploaded marks survive a re-layout
   const conts = S.els.filter(e => e.type === 'cont' && !e.auto);   // 사람이 만든 이어쓰기 칸도 유지
