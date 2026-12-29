@@ -187,7 +187,7 @@ input[type=text]:focus,input[type=number]:focus,select:focus,textarea:focus{outl
 .btn{border-radius:10px;background:var(--brand);box-shadow:var(--sh)}
 .btn.alt{box-shadow:none}
 .autoRow{display:flex;align-items:center;justify-content:space-between;gap:6px}.autoRow .chk{min-width:0}
-.boldBtn{min-height:32px;padding:5px 9px;font-size:13px;font-weight:500;white-space:nowrap;flex:none}.boldBtn b{font-weight:900}
+.itemsRow{display:flex;align-items:center;gap:8px;margin:6px 0 2px;font-size:12px;font-weight:600}.seg{display:inline-flex;border:1px solid var(--line,#ddd);border-radius:8px;overflow:hidden}.seg button{border:0;background:#fff;padding:5px 10px;font-size:12px;cursor:pointer;color:inherit}.seg button+button{border-left:1px solid var(--line,#ddd)}.seg button.on{background:var(--brand,#1E22AA);color:#fff}.boldBtn{min-height:32px;padding:5px 9px;font-size:13px;font-weight:500;white-space:nowrap;flex:none}.boldBtn b{font-weight:900}
 .drop{border-radius:var(--r);border-color:color-mix(in srgb,var(--brand) 30%,var(--line));background:color-mix(in srgb,var(--brand) 4%,var(--panel));transition:background .12s,border-color .12s}
 .drop:hover,.drop.on{border-color:var(--brand);background:color-mix(in srgb,var(--brand) 8%,var(--panel));color:var(--ink)}
 .filebtn{border-radius:10px;background:var(--panel);transition:border-color .12s,background .12s}
@@ -998,7 +998,14 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
     });
     return { from, to, text, selStart: from + s0, selEnd: from + s1 };
   }
-  function flowBlocks(markup, fonts) {
+  // 번호 항목 정렬 (el.items): 'lines' = 1. 2. 3.을 한 줄씩, 'join' = 이어진 번호 항목을 한 문단으로 붙여 씀. 없으면 입력한 그대로
+  function itemsMode(markup, mode) {
+    if (mode === 'lines') return markup.split('\n').map(l => /^\s*\d+\.\s/.test(l) ? l.split(/\s+(?=\d{1,2}\.\s)/).join('\n') : l).join('\n');
+    if (mode === 'join') { const out = []; for (const l of markup.split('\n')) { if (/^\s*\d+\.\s/.test(l) && out.length && /^\s*\d+\.\s/.test(out[out.length - 1])) out[out.length - 1] = out[out.length - 1].replace(/\s+$/, '') + ' ' + l.trim(); else out.push(l); } return out.join('\n'); }
+    return markup;
+  }
+  function flowBlocks(markup, fonts, items) {
+    markup = itemsMode(markup, items);
     const FB = (fonts && fonts.body) || 'pt-r', FH = (fonts && fonts.head) || 'pt-b', FK = (fonts && fonts.key) || 'pt-b';
     const B = [];
     for (const raw of markup.split('\n')) {   // 입력한 그대로: 엔터를 친 곳에서만 줄을 나눔
@@ -1046,7 +1053,7 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
       }
     };
     const slotsFrom = s0 => { const A = [s0]; return k => { while (A.length <= k) { const p = A[A.length - 1]; A.push(p.dead ? p : slotAt(p.col, p.y + lh) || { dead: true, w: p.w }); } return A[k]; }; };
-    const blocks = flowBlocks(el.text || '', el.fonts), out = [], rules = [];
+    const blocks = flowBlocks(el.text || '', el.fonts, el.items), out = [], rules = [];
     let col = 0, y = 0, ok = true, lastBase = 0, afterHead = false;
     for (let i = 0; i < blocks.length && ok; i++) {
       const b = blocks[i], head = b.kind === 'head';
@@ -1120,7 +1127,7 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
     for (let c = 0; c < ncol; c++) C.push({ x: el.x + c * (cw0 + gut), y: el.y, w: cw0, h: el.h, fill: el.fill });
     for (const m of el.more || []) C.push({ x: el.x + m.dx, y: el.y + m.dy, w: m.w, h: m.h, fill: m.fill || el.fill });
     const lh = size * (el.lh || 1.45);
-    const blocks = flowBlocks(el.text || '', el.fonts);
+    const blocks = flowBlocks(el.text || '', el.fonts, el.items);
     const out = [], rules = []; let col = 0, y = 0, first = true, ok = true, lastBase = 0;
     // 섹션 구분선(el.rules): 빈 줄마다 얇은 선. 심플리프 뒷면 기준 — 앞 줄 기준선 아래 1.36배, 선 아래 다음 기준선까지 2배
     const RL = el.rules;
@@ -3036,7 +3043,7 @@ function inspector() {
   let h = `<h2 class="ih">${NAMES[kind]}${el.bind ? ' <span class="note">· 문안 연결됨</span>' : ''}</h2>`;
   if (el.type === 'text') h += `<label>내용</label><textarea data-k="text">${esc(el.text)}</textarea><label>글꼴</label><select data-k="font">${Object.entries(FONTS).map(([k, v]) => `<option value="${k}"${el.font === k ? ' selected' : ''}>${v}</option>`).join('')}</select>` + weightBar(el.font) + num('sizePt', el.size / 25.4 * 72, '크기 (pt)', 0.5) + `<label>정렬</label><select data-k="align">${[['left', '왼쪽'], ['center', '가운데'], ['right', '오른쪽']].map(([k, v]) => `<option value="${k}"${(el.align || 'left') === k ? ' selected' : ''}>${v}</option>`).join('')}</select>` + num('track', el.track || 0, '자간 (1/1000em · 음수 = 좁게)', 5) + num('lh', el.lh || 1.3, '행간 (글자 크기의 몇 배 · 기본 1.3)', 0.05) + num('w', el.w || 0, '줄바꿈 너비 mm (0 = 안 바꿈)');
   if (el.type === 'cont') { const fl = S.els.find(f => f.id === el.of); h += num('n', el.n || 1, '이어지는 순서 (1 = 뒷면 다음 첫 칸)', 1) + num('w', el.w, '너비 mm') + num('h', el.h, '높이 mm') + `<label>글자색</label>${sw('fill', el.fill || (fl && fl.fill) || 'navy')}<p class="note">뒷면 문안이 다 안 들어가면 넘친 내용이 순서대로 이 칸에 이어져요. 글자 크기·자간·행간은 뒷면 문안과 같아요. 칸 자체는 인쇄되지 않아요.${fl && fl._overflow ? ' <b>아직 넘쳐요 — 칸을 키우거나 하나 더 만들어 주세요.</b>' : ''}</p>`; }
-  if (el.type === 'flow') h += `<label>문안 <span class="note">## 제목 · 1. 항목 · [키] 값</span></label><textarea data-k="text" style="min-height:220px">${esc(el.text)}</textarea><div class="autoRow"><label class="chk"><input type="checkbox" data-k="auto"${el.auto ? ' checked' : ''}> 영역에 맞게 글자 크기 자동</label><button type="button" class="btn alt boldBtn" id="bBold" title="문안을 드래그한 뒤 누르면 굵게, 다시 누르면 원래대로 (Ctrl/⌘+B)"><b>B</b> 볼드</button></div><label class="chk"><input type="checkbox" data-k="wrap"${el.wrap ? ' checked' : ''}> 바코드·마크를 피해서 글자 채우기</label><label class="chk"><input type="checkbox" data-k="fit"${(el.wrap ? el.fit !== false : el.fit === true) ? ' checked' : ''}> 벌어지지 않게 줄마다 자간 자동 맞춤</label>` + num('sizePt', (el.size || 0) / 25.4 * 72, `크기 (pt) · 자동일 땐 ${el.floor != null ? (Math.round(el.floor * 72 / 25.4 * 10) / 10) : 6}pt까지만 줄어요 · 직접 넣으면 더 작게도 돼요` + (el.more && el.more.length ? ' · 넘치면 왼쪽 옆면으로 이어져요' : ''), 0.5) + num('track', Engine.flowTrack(el), '자간 (1/1000em · 음수 = 좁게)', 5) + num('lh', el.lh || 1.45, '행간 (글자 크기의 몇 배 · 기본 1.45)', 0.05) + num('cols', el.cols || 1, '단 수', 1) + num('w', el.w, '너비 mm') + num('h', el.h, '높이 mm') + (el._overflow ? '<div class="warn">문안이 영역을 넘쳐요. 영역을 키우거나, ＋추가 › 이어쓰기 칸으로 넘친 내용을 다른 곳에 이어 주세요.</div>' : '');
+  if (el.type === 'flow') h += `<label>문안 <span class="note">## 제목 · 1. 항목 · [키] 값</span></label><textarea data-k="text" style="min-height:220px">${esc(el.text)}</textarea><div class="autoRow"><label class="chk"><input type="checkbox" data-k="auto"${el.auto ? ' checked' : ''}> 영역에 맞게 글자 크기 자동</label><button type="button" class="btn alt boldBtn" id="bBold" title="문안을 드래그한 뒤 누르면 굵게, 다시 누르면 원래대로 (Ctrl/⌘+B)"><b>B</b> 볼드</button></div><div class="itemsRow"><span>번호 항목</span><div class="seg"><button type="button" data-items="lines" class="${el.items === 'lines' ? 'on' : ''}" title="1. 2. 3.을 한 줄씩">한 줄씩</button><button type="button" data-items="join" class="${el.items === 'join' ? 'on' : ''}" title="번호 항목을 한 문단으로 이어 붙여 씀">이어 쓰기</button></div></div><label class="chk"><input type="checkbox" data-k="wrap"${el.wrap ? ' checked' : ''}> 바코드·마크를 피해서 글자 채우기</label><label class="chk"><input type="checkbox" data-k="fit"${(el.wrap ? el.fit !== false : el.fit === true) ? ' checked' : ''}> 벌어지지 않게 줄마다 자간 자동 맞춤</label>` + num('sizePt', (el.size || 0) / 25.4 * 72, `크기 (pt) · 자동일 땐 ${el.floor != null ? (Math.round(el.floor * 72 / 25.4 * 10) / 10) : 6}pt까지만 줄어요 · 직접 넣으면 더 작게도 돼요` + (el.more && el.more.length ? ' · 넘치면 왼쪽 옆면으로 이어져요' : ''), 0.5) + num('track', Engine.flowTrack(el), '자간 (1/1000em · 음수 = 좁게)', 5) + num('lh', el.lh || 1.45, '행간 (글자 크기의 몇 배 · 기본 1.45)', 0.05) + num('cols', el.cols || 1, '단 수', 1) + num('w', el.w, '너비 mm') + num('h', el.h, '높이 mm') + (el._overflow ? '<div class="warn">문안이 영역을 넘쳐요. 영역을 키우거나, ＋추가 › 이어쓰기 칸으로 넘친 내용을 다른 곳에 이어 주세요.</div>' : '');
   if (el.type === 'logo') h += num('w', el.w, '로고 너비 mm');
   if (el.type === 'icon') h += `<label>아이콘</label><div class="icgrid">${Object.keys(BRAND.icons).map(n => `<button data-icon="${n}" class="${el.name === n ? 'on' : ''}" title="${n}">${iconSvg(n)}</button>`).join('')}</div>` + num('s', el.s, '크기 배율') + `<label>네이비 부분 색</label>${sw('map.navy', (el.map || {}).navy || 'navy')}<label>오렌지 부분 색</label>${sw('map.orange', (el.map || {}).orange || 'orange')}`;
   if (el.type === 'barcode') h += `<label>바코드 번호 (EAN-13)</label><input type="text" data-k="code" value="${esc(el.code || '')}" inputmode="numeric">` + num('scale', el.scale || 1, '배율 (1.0 = 37.3×25.9mm · 0.8 아래는 스캔이 안 될 수 있어요)', 0.05) + num('hk', el.hk || 1, '막대 높이 (1.0 = 100% · Shift+끌기로도 조절)', 0.05) + '<p class="note">인쇄소·유통사 기준 배율을 확인해 주세요. 바코드 파일이 따로 있으면 왼쪽 ‘바코드 파일 올리기’로 바꿀 수 있어요.</p>' + (S.a && S.a.bottom ? '<div class="row" style="margin-top:8px"><button class="btn alt" data-act="barBottom">바닥면으로 옮기기</button></div><p class="note">바닥 판 한가운데에 맞춰 넣어요. 바닥면 여백은 1단계 ‘안전 여백’의 뚜껑·바닥 칸에서 줄일 수 있어요. 인쇄소에 바닥 바코드가 되는지 꼭 확인해 주세요.</p>' : '');
@@ -3069,6 +3076,12 @@ function inspector() {
       setK(el, k, v); render(); save();
       if (inp.type !== 'textarea' && ev === 'change') inspector();
     });
+  });
+  document.querySelectorAll('#insp [data-items]').forEach(b => b.onclick = () => {
+    const el = selEl(); if (!el) return; snap();
+    el.items = el.items === b.dataset.items ? undefined : b.dataset.items; if (!el.items) delete el.items;
+    render(); inspector(); save();
+    toast(el.items === 'lines' ? '번호 항목을 한 줄씩 정렬했어요' : el.items === 'join' ? '번호 항목을 이어 붙였어요' : '입력한 그대로 돌아왔어요');
   });
   if ($('bBold')) {
     const ta = box.querySelector('textarea[data-k="text"]');

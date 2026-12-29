@@ -326,7 +326,14 @@
     });
     return { from, to, text, selStart: from + s0, selEnd: from + s1 };
   }
-  function flowBlocks(markup, fonts) {
+  // 번호 항목 정렬 (el.items): 'lines' = 1. 2. 3.을 한 줄씩, 'join' = 이어진 번호 항목을 한 문단으로 붙여 씀. 없으면 입력한 그대로
+  function itemsMode(markup, mode) {
+    if (mode === 'lines') return markup.split('\n').map(l => /^\s*\d+\.\s/.test(l) ? l.split(/\s+(?=\d{1,2}\.\s)/).join('\n') : l).join('\n');
+    if (mode === 'join') { const out = []; for (const l of markup.split('\n')) { if (/^\s*\d+\.\s/.test(l) && out.length && /^\s*\d+\.\s/.test(out[out.length - 1])) out[out.length - 1] = out[out.length - 1].replace(/\s+$/, '') + ' ' + l.trim(); else out.push(l); } return out.join('\n'); }
+    return markup;
+  }
+  function flowBlocks(markup, fonts, items) {
+    markup = itemsMode(markup, items);
     const FB = (fonts && fonts.body) || 'pt-r', FH = (fonts && fonts.head) || 'pt-b', FK = (fonts && fonts.key) || 'pt-b';
     const B = [];
     for (const raw of markup.split('\n')) {   // 입력한 그대로: 엔터를 친 곳에서만 줄을 나눔
@@ -374,7 +381,7 @@
       }
     };
     const slotsFrom = s0 => { const A = [s0]; return k => { while (A.length <= k) { const p = A[A.length - 1]; A.push(p.dead ? p : slotAt(p.col, p.y + lh) || { dead: true, w: p.w }); } return A[k]; }; };
-    const blocks = flowBlocks(el.text || '', el.fonts), out = [], rules = [];
+    const blocks = flowBlocks(el.text || '', el.fonts, el.items), out = [], rules = [];
     let col = 0, y = 0, ok = true, lastBase = 0, afterHead = false;
     for (let i = 0; i < blocks.length && ok; i++) {
       const b = blocks[i], head = b.kind === 'head';
@@ -448,7 +455,7 @@
     for (let c = 0; c < ncol; c++) C.push({ x: el.x + c * (cw0 + gut), y: el.y, w: cw0, h: el.h, fill: el.fill });
     for (const m of el.more || []) C.push({ x: el.x + m.dx, y: el.y + m.dy, w: m.w, h: m.h, fill: m.fill || el.fill });
     const lh = size * (el.lh || 1.45);
-    const blocks = flowBlocks(el.text || '', el.fonts);
+    const blocks = flowBlocks(el.text || '', el.fonts, el.items);
     const out = [], rules = []; let col = 0, y = 0, first = true, ok = true, lastBase = 0;
     // 섹션 구분선(el.rules): 빈 줄마다 얇은 선. 심플리프 뒷면 기준 — 앞 줄 기준선 아래 1.36배, 선 아래 다음 기준선까지 2배
     const RL = el.rules;
