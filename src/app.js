@@ -252,6 +252,11 @@ async function brandCheck(p) {
   const nm = BRANDS[p.brand].nameEn;
   if (await ask(`이 문안은 ${nm} 제품이에요. ${nm} 디자인으로 바꿀까요?`)) { useBrand(p.brand); if (S.a) autoLayout(); toast(`${nm} 디자인으로 바꿨어요`); }
 }
+// 슬라이드 글자 조각 [{t, b(굵게)}] → 굵은 부분을 줄마다 **…** 로 감싼 글 (앞뒤 빈칸은 ** 밖으로)
+function boldMark(runs) {
+  if (!runs.some(r => r.b && r.t.trim())) return undefined;
+  return runs.map(r => !r.b ? r.t : r.t.split(/(\n|\u000b)/).map(p => /^(\n|\u000b)$/.test(p) || !p.trim() ? p : p.replace(/^(\s*)(.*?)(\s*)$/, '$1**$2**$3')).join('')).join('').replace(/\*\*\*\*/g, '');
+}
 async function loadDeck(f) {
   try {
     if (/\.txt$/i.test(f.name)) { $('paste').value = await f.text(); $('pasteBox').open = true; return; }
@@ -265,9 +270,10 @@ async function loadDeck(f) {
       const els = [];
       for (const sp of [...xml.getElementsByTagNameNS('*', 'sp'), ...xml.getElementsByTagNameNS('*', 'graphicFrame')]) {
         const paras = [...sp.getElementsByTagNameNS('*', 'p')].filter(p => p.namespaceURI && p.namespaceURI.includes('drawingml'));
-        const text = paras.map(p => { let t = ''; for (const c of p.childNodes) { if (c.localName === 'r' || c.localName === 'fld') t += [...c.getElementsByTagNameNS('*', 't')].map(x => x.textContent).join(''); else if (c.localName === 'br') t += '\n'; } return t; }).join('\n');
+        const runs = []; paras.forEach((p, pi) => { if (pi) runs.push({ t: '\n' }); for (const c of p.childNodes) { if (c.localName === 'r' || c.localName === 'fld') { const rp = c.getElementsByTagNameNS('*', 'rPr')[0], bv = rp && rp.getAttribute('b'); runs.push({ t: [...c.getElementsByTagNameNS('*', 't')].map(x => x.textContent).join(''), b: bv === '1' || bv === 'true' }); } else if (c.localName === 'br') runs.push({ t: '\n' }); } });
+        const text = runs.map(r => r.t).join(''), btext = boldMark(runs);
         const off = sp.getElementsByTagNameNS('*', 'off')[0];
-        if (text.trim()) els.push({ text, x: off ? +off.getAttribute('x') : 0, y: off ? +off.getAttribute('y') : 0 });
+        if (text.trim()) els.push({ text, btext, x: off ? +off.getAttribute('x') : 0, y: off ? +off.getAttribute('y') : 0 });
       }
       const title = (els.slice().sort((a, b) => a.y - b.y || a.x - b.x).find(e => e.text.trim().length < 60 && !/</.test(e.text)) || els[0] || { text: '' }).text.trim().split('\n')[0];
       S.slides.push({ els, title });
@@ -311,9 +317,10 @@ if (linkBtn) linkBtn.onclick = async () => {
         pageId = sl[no - 1].objectId;
       }
       if (!pageId) return msg('슬라이드 번호를 넣거나, 그 슬라이드를 연 상태의 링크를 넣어 주세요.');
-      const pg = parseBlock(await mcp.callTool(SLIDES, 'read_slide_page', { presentationId: pid, pageId, fields: ['pageElements(objectId,transform,shape(text(textElements(textRun(content)))))'] }));
+      const pg = parseBlock(await mcp.callTool(SLIDES, 'read_slide_page', { presentationId: pid, pageId, fields: ['pageElements(objectId,transform,shape(text(textElements(textRun(content,style(bold))))))'] }));
       const pes = (pg && (pg.pageElements || (pg.content && pg.content.pageElements))) || [];
-      els = pes.map(e => ({ text: ((e.shape && e.shape.text && e.shape.text.textElements) || []).map(x => (x.textRun && x.textRun.content) || '').join(''), x: (e.transform && e.transform.translateX) || 0, y: (e.transform && e.transform.translateY) || 0 }));
+      els = pes.map(e => { const te = (e.shape && e.shape.text && e.shape.text.textElements) || [], runs = te.filter(x => x.textRun).map(x => ({ t: x.textRun.content || '', b: !!(x.textRun.style && x.textRun.style.bold) }));
+        return { text: runs.map(r => r.t).join(''), btext: boldMark(runs), x: (e.transform && e.transform.translateX) || 0, y: (e.transform && e.transform.translateY) || 0 }; });
     } catch (e) { if (!gs.url) throw e; viaGs = true; }
     if (viaGs) {
       if (!no && !sid) return msg('슬라이드 번호를 넣거나, 그 슬라이드를 연 상태의 링크를 넣어 주세요.');
@@ -468,6 +475,19 @@ $('fMark').onchange = async e => {
     if (d.fmt !== 'eps') toast(moved ? '옆자리가 좁아서 마크 줄 위에 넣었어요. 문안과 겹치면 옮겨 주세요' : '마크 파일을 넣었어요. 캔버스에서 옮기거나 크기를 바꿀 수 있어요', 5000);
   } catch (er) { toast(er.message, 5000); }
 };
+// 사진 넣기: 앞면 안전 영역 가운데에, 영역 60% 안에 비율 유지해서
+$('fPhoto').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  if (!S.a) return toast('먼저 칼선을 올려 주세요');
+  try {
+    const d = await fileToImageEl(f), c = S.a.cols.find(x => x.role === 'front') || S.a.cols[0], z = zones()[S.a.cols.indexOf(c)] || { x0: c.x0, x1: c.x1, y0: S.a.top, y1: S.a.bot };
+    const ar = d.ar || (d.hmm && d.wmm ? d.hmm / d.wmm : d.vec ? d.vec.h / d.vec.w : 1), zw = (z.x1 - z.x0) * 0.6, zh = (z.y1 - z.y0) * 0.6, w = Math.min(zw, zh / ar), h = w * ar;
+    const at = { x: (z.x0 + z.x1) / 2 - w / 2, y: (z.y0 + z.y1) / 2 - h / 2, w, h };
+    if (d.fmt !== 'eps') d.wmm = Infinity;   // 사진은 원래 해상도 크기와 상관없이 자리에 맞춤
+    placeArt('photo' + Date.now(), d, f.name.replace(/\.[^.]+$/, ''), at);
+    toast('사진을 넣었어요. 끌어서 옮기고 모서리로 크기를 바꿀 수 있어요' + (d.fmt === 'png' || d.fmt === 'jpg' ? ' · 인쇄용은 300dpi 이상 권장' : ''), 5000);
+  } catch (er) { toast(er.message, 5000); }
+};
 for (const [inp, role, label] of [['fBarImg', 'barcode', '바코드']]) {
   $(inp).onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
@@ -483,7 +503,7 @@ function autoLayout() {
   formToCopy(); snap();
   const keep = S.els.filter(e => e.type === 'image');   // uploaded marks survive a re-layout
   const conts = S.els.filter(e => e.type === 'cont' && !e.auto);   // 사람이 만든 이어쓰기 칸도 유지
-  S.els = Engine.buildTemplate(S.a, S.copy, BRAND);
+  S.els = Engine.buildTemplate(S.a, BRAND.template === 'simpleef' ? S.copy : { ...S.copy, back: Engine.withShop(S.copy.back || '') }, BRAND);
   if (S.safeOv && S.safeOv.faces) { const g = Engine.safe(S.a, BRAND); for (const c of S.a.cols) if (S.safeOv.faces[c.role]) shiftFace(c, faceZone(c, g), faceZone(c)); }
   for (const im of keep) { delete im.rot; delete im.flip; if (flipped()) { im.rot = 180; im.flip = true; } const at = S.els.find(e => e.role === im.role); if (at) { const b = Engine.elBox(at, BRAND); const f = at.rot === 180; im.x = f ? b.x + b.w - im.w : b.x; im.y = f ? b.y : b.y + b.h - im.h; S.els = S.els.filter(e => e !== at); } S.els.push(im); }
   // 문안 상자가 바코드 옆까지 한 칸으로 넓어졌으니, 그 안에 겹치는 예전 이어쓰기 칸은 뺌
@@ -497,7 +517,7 @@ function syncCopy() {
   formToCopy(); snap();
   for (const el of S.els) {
     if (el.bind === 'tagline' && !S.copy.tagline) continue;
-    if (el.bind) el.text = (el.bind === 'nameKo' || el.bind === 'nameEn') ? (BRAND.template === 'simpleef' ? S.copy[el.bind] || '' : Engine.stripBrand(S.copy[el.bind])) : el.bind === 'back' && BRAND.template === 'simpleef' ? (sp => el.csIn ? [sp.back, ...(sp.cs.length ? sp.cs : Engine.CS_DEFAULT)].join('\n') : sp.back)(Engine.splitCS(S.copy.back)) : (S.copy[el.bind] || '');
+    if (el.bind) el.text = (el.bind === 'nameKo' || el.bind === 'nameEn') ? (BRAND.template === 'simpleef' ? S.copy[el.bind] || '' : Engine.stripBrand(S.copy[el.bind])) : el.bind === 'back' && BRAND.template === 'simpleef' ? (sp => el.csIn ? [sp.back, ...(sp.cs.length ? sp.cs : Engine.CS_DEFAULT)].join('\n') : sp.back)(Engine.splitCS(S.copy.back)) : el.bind === 'back' && BRAND.template !== 'simpleef' ? Engine.withShop(S.copy.back || '') : (S.copy[el.bind] || '');
     if (el.caps && el.text) el.text = el.text.replace(/^simpleef\s+/i, '').toUpperCase();
     if (el.type === 'barcode') el.code = S.copy.barcode || '';
     if (el.type === 'recycle') { el.material = S.copy.material || '종이'; el.sub = S.copy.materialSub || ''; el.subPt = S.copy.materialSubPt || 0; }
@@ -960,7 +980,9 @@ function del() { snap(); const rm = new Set(selEls().filter(x => !x.lock).map(x 
 
 /* ---------- add ---------- */
 document.querySelectorAll('[data-add]').forEach(b => b.onclick = () => {
-  if (!S.a) return; snap();
+  if (!S.a) return;
+  if (b.dataset.add === 'photo') return $('fPhoto').click();
+  snap();
   const c = S.a.cols.find(x => x.role === 'front') || S.a.cols[0];
   const cx = (c.x0 + c.x1) / 2, cy = (cy0(c) + cy1(c)) / 2;
   const k = b.dataset.add, id = 'n' + Date.now();
@@ -1195,6 +1217,7 @@ function preflight() {
   if (!(c.qty || '').trim() && BRAND.template !== 'simpleef') add('warn', '개입수가 비어 있어요');
   const fl = vis.filter(e => e.type === 'flow');
   if (!fl.length || !fl.some(e => (e.text || '').trim())) add('err', '뒷면 문안이 비어 있어요');
+  else if (BRAND.template !== 'simpleef' && !fl.some(e => /akei\.shop/i.test(e.text || ''))) { const f0 = fl.find(e => (e.text || '').trim()); add('warn', '뒷면 문안에 akei.shop이 없어요', [f0], { label: '상담실 번호 뒤에 넣기', run: () => { f0.text = Engine.withShop(f0.text); } }); }
   for (const e of fl) {
     Engine.fitFlow(e); if (!e._overflow) continue;
     // 몇 pt면 다 들어가는지 알려줌 (직접 줄이면 최소 크기 아래로도 돼요)

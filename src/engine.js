@@ -220,6 +220,16 @@
   function stripBrand(s) { return String(s || '').replace(/^\s*(아케이\s*바이|akei\s*by)\s*[+·:\-]?\s*/i, '').trim(); }
   function cleanLines(t) { return t.replace(/\u000b/g, '\n').split('\n').map(s => s.replace(/\s+$/, '')); }
   // elements: [{text, x, y}] from a slide
+  // 아케이바이 뒷면: 소비자상담실 전화번호 뒤에 akei.shop이 꼭 들어가게 (이미 있으면 그대로)
+  const SHOP = 'akei.shop', PHONE_RE = /\d{2,4}-\d{3,4}-\d{4}/;
+  function withShop(text) {
+    const t = String(text || ''); if (!t.trim() || /akei\.shop/i.test(t)) return t;
+    const L = t.split('\n'), i = L.findIndex(l => /소비자\s*상담/.test(l));
+    if (i >= 0) for (let k = i; k < Math.min(L.length, i + 3); k++) if (PHONE_RE.test(L[k])) {
+      L[k] = L[k].replace(/\s+$/, '') + ' / ' + SHOP; return L.join('\n');
+    }
+    return t.replace(/\s+$/, '') + '\n' + SHOP;
+  }
   function parseSlide(elements) {
     const els = elements.filter(e => e.text && e.text.trim());
     const all = els.map(e => e.text).join('\n');
@@ -250,15 +260,16 @@
         if (k) { res.material = k[1].replace(/\s+/g, ''); res.materialSub = sub ? (sub[1] ? '바이오' : '') + sub[2].toUpperCase() : (/철/.test(t) ? '철' : /알루?미늄/.test(t) ? '알미늄' : ''); } } }
     if (back) {
       const out = []; let blank = 0;
-      for (let l of cleanLines(back.text)) {
-        const t = l.trim();
+      // 슬라이드에서 굵게 한 글자는 **…** 로 같이 가져옴 (btext). 제목과 [항목 이름]은 원래 굵게 나오니 표시를 뺌
+      for (let l of cleanLines(back.btext || back.text)) {
+        const b = l.trim(), t = b.replace(/\*\*/g, '').trim();
         if (/<\s*뒷면/.test(t)) continue;
         if (!t) { blank++; continue; }
         if (blank && out.length) out.push('');
         blank = 0;
         if (HEAD_RE.test(t.replace(/\s+/g, ' '))) out.push('## ' + t);
         else if (/^akei\.shop$/i.test(t)) break;
-        else out.push(t);
+        else out.push(b.replace(/^\*\*(\[[^\]]+\])\s*\*\*\s*/, '$1 ').replace(/^\*\*(\[[^\]]+\])\s*(.*?)\*\*$/, '$1 **$2**').replace(/\*\*\s*\*\*/g, ' ').replace(/\*\*\*\*/g, ''));
       }
       res.back = out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
     }
@@ -328,12 +339,12 @@
   }
   // 번호 항목 정렬 (el.items): 'lines' = 1. 2. 3.을 한 줄씩, 'join' = 이어진 번호 항목·[항목 이름]을 한 문단으로 붙여 씀. 없으면 입력한 그대로
   function itemsMode(markup, mode) {
-    if (mode === 'lines') return markup.split('\n').map(l => /^\s*\d+\.\s/.test(l) ? l.split(/\s+(?=\d{1,2}\.\s)/).join('\n') : l).join('\n');
+    if (mode === 'lines') return markup.split('\n').map(l => /^\s*(\*\*)?\d+\.\s/.test(l) ? l.split(/\s+(?=(?:\*\*)?\d{1,2}\.\s)/).join('\n') : l).join('\n');
     if (mode === 'join') {
       // 번호 항목끼리, [항목 이름]끼리(바로 아래 이어진 주소 같은 줄도) 한 문단으로. 빈 줄·제목·소비자 상담 문구에서는 끊음. \u0001 = 이어 붙인 [항목 이름] 앞 표시(글꼴용)
       const out = []; let run = '';
       for (const l of markup.split('\n')) {
-        const t = l.trim(), cs = CS_RE.test(t), k = /^\d+\.\s/.test(t) ? 'num' : /^\[[^\]]+\]/.test(t) && !cs ? 'kv' : run === 'kv' && t && !cs && !/^(##|[-•·※●*])/.test(t) ? 'tail' : '';
+        const t = l.trim(), cs = CS_RE.test(t), k = /^(\*\*)?\d+\.\s/.test(t) ? 'num' : /^(\*\*)?\[[^\]]+\]/.test(t) && !cs ? 'kv' : run === 'kv' && t && !cs && !/^(##|[-•·※●*])/.test(t) ? 'tail' : '';
         if (k && (k === run || k === 'tail')) out[out.length - 1] = out[out.length - 1].replace(/\s+$/, '') + ' ' + (k === 'kv' ? '\u0001' : '') + t;
         else { out.push(l); run = k; }
       }
@@ -345,12 +356,14 @@
     markup = itemsMode(markup, items);
     const FB = (fonts && fonts.body) || 'pt-r', FH = (fonts && fonts.head) || 'pt-b', FK = (fonts && fonts.key) || 'pt-b';
     const B = [];
+    // [항목 이름]은 원래 굵게 나오니, 이름까지 ** 로 감싼 줄은 이름 밖으로 ** 를 옮김 (예: **[제조원] 중국** → [제조원] **중국**)
+    const kvNorm = q => q.replace(/^(\s*)\*\*(\[[^\]]+\])\s*\*\*\s*/, '$1$2 ').replace(/^(\s*)\*\*(\[[^\]]+\])\s*(.+?)\*\*\s*$/, '$1$2 **$3**').replace(/\*\*\s*\*\*/g, '');
     for (const raw of markup.split('\n')) {   // 입력한 그대로: 엔터를 친 곳에서만 줄을 나눔
-      const l = raw.trim();
+      const l = raw.split('\u0001').map(kvNorm).join('\u0001').trim();
       if (!l) { B.push({ kind: 'gap' }); continue; }
       let m;
       if ((m = /^##\s*(.*)$/.exec(l))) B.push({ kind: 'head', runs: [{ t: m[1].replace(/\*\*/g, ''), font: FH }] });
-      else if ((m = /^(\[[^\]]+\])\s*(.*)$/.exec(l))) B.push({ kind: 'kv', runs: l.split('\u0001').flatMap(q => { const n = /^(\[[^\]]+\])\s*(.*)$/.exec(q); return [{ t: n[1] + ' ', font: FK }, ...emph(n[2], FB)]; }) });
+      else if ((m = /^(\[[^\]]+\])\s*(.*)$/.exec(l))) B.push({ kind: 'kv', runs: l.split('\u0001').flatMap(q => { const n = /^(\[[^\]]+\])\s*(.*)$/.exec(q.trim()); return n ? [{ t: n[1] + ' ', font: FK }, ...emph(n[2], FB)] : emph(q, FB); }) });
       else if ((m = /^(\d+\.|[-•·※●])\s*(.*)$/.exec(l))) B.push({ kind: 'item', mark: m[1], runs: emph(m[1] + ' ' + m[2], FB) });
       else B.push({ kind: 'para', runs: emph(l, FB) });
     }
@@ -1448,6 +1461,6 @@
     return await doc.save();
   }
 
-  const api = { flowTrack, CS_DEFAULT, splitCS, flowAvoid, toggleBold, textLines, recKey, safe, topFlapZone, stripBrand, stack, ean13, pantoneChip, parseD, toD, xform, rectCmds, bboxOf, setFonts, runWidth, runCmds, wrapRuns, parseSlide, normQty, flowBlocks, flowLayout, fitFlow, prims, elBox, buildTemplate, exportPDF, PT };
+  const api = { withShop, flowTrack, CS_DEFAULT, splitCS, flowAvoid, toggleBold, textLines, recKey, safe, topFlapZone, stripBrand, stack, ean13, pantoneChip, parseD, toD, xform, rectCmds, bboxOf, setFonts, runWidth, runCmds, wrapRuns, parseSlide, normQty, flowBlocks, flowLayout, fitFlow, prims, elBox, buildTemplate, exportPDF, PT };
   if (typeof module !== 'undefined') module.exports = api; else root.Engine = api;
 })(this);
