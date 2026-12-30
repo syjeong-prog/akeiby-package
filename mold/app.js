@@ -26,43 +26,55 @@ const partRe = new RegExp(PART.map(p => `(${p[1]})`).join('|'), 'g'), kindOf = m
 const partsIn = t => [...t.matchAll(partRe)].map(m => ({k: kindOf(m), t: m[0], i: m.index}));
 const FILL = /(캡|뚜껑|마개|펌프|스프레이)(을|를|까지)?\s*(포함(해서|하여|한|해)?|닫은|닫고)|(거품\s*)?(캡|펌프|스프레이|미스트|분무기|스포이드|크림|튜브)\s*(용기|병)|살두께|두께|외경|직경|지름|너비|폭|전고|높이|길이|본체|용기|몸통|바디|제품|전체|공병|병|총|크기|사이즈|치수|내용량|용량|충전량|충전|최대한|최대|최소|가능한|반드시|약|대략|정도|살|벽|옆면/g;
 const bare = t => !t.replace(FILL, ' ').replace(/(^|\s)(으로|은|는|이|가|의|을|를|도|한)(?=\s|$)/g, ' ').replace(/[\s:=()\[\].,Øøφ-]/g, '');   // 아는 말만 있으면 참
-const NOT = /아님|아니|아닌|말고|제외|금지|불가|안\s*(됨|돼|되|함|해|하|씀|쓰|써|넣)|빼고|(쓰|넣|(?<![가-힣])하|사용하|적용하)지\s*(않|말)/;
+/* 부정하는 말. 끝맺음마다 다르니 넓게 잡고, 확실하지 않으면 계산에 넣지 않는다 */
+const NEG = '아(?:니|님|닌|닙|닐|녜|녀|냐|녔)|않|(?<![가-힣])안(?:\\s+(?!쪽|지름|치수|면)[가-힣]|(?=[함해하합할했됨돼되됩된될씀쓰써씁쓸넣나들맞원]|필요))|(?<![가-힣])못|없|말고|지\\s*(?:말|마)|말\\s*것|마세요|빼|제외|금지|불가|대신|취소|삭제|싫|반대|미(?:적용|출시|포함|사용|해당)|이외|(?<=\\s|[A-Za-z])외(?:에|의|\\s)|(?<![A-Za-z])[xX](?![A-Za-z×\\d]|\\s*\\d)';
+const UNSURE = /\?|인가요|일까|[인일]지(?![가-힣])|여부|미정|고민|보류/, OTHER = '내용물|충전|라벨|스티커|로고|글자|인쇄|코팅|후가공|단상자|상자|박스|고리|키링|무늬';
+const clean = t => t.replace(/넘(어가)?지\s*(않|말|마)[가-힣]*|안\s*넘[가-힣]*/g, ' ').replace(new RegExp(`(${OTHER})(은|는|이|가|을|를|도|에|\\s|포함|충전|인쇄|부착|넣지|하지|필요)*(${NEG})[가-힣]*`, 'g'), ' ')   // 다른 것을 부정하는 말과 '깨지지 않게' 같은 말은 뺀다
+  .replace(/([가-힣]+)지\s*않(게|도록|아야)[가-힣]*/g, (m, v) => /^(하|되|쓰|넣|이)$|(사용|적용|출시|포함|납품)[하되]$/.test(v) ? m : ' ');
+const NOT = {test: t => new RegExp(NEG).test(clean(t)) || UNSURE.test(t)};
+const BAN = new RegExp(`(${NEG})[가-힣]*\\s*([가-힣]+\\s*)?(재질|소재|폭|너비|지름|높이|용량|크기|치수|두께|것|거)(은|는|이|가)?[\\s:=]*$`);   // "쓰면 안 되는 재질은 PET"처럼 앞에서 부정
 const OR = /아니면|또는|혹은|(?<![A-Za-z])or(?![A-Za-z])|(PETG|PCTG|PET|HDPE|LDPE|PP|PE)\s*(이?나|이?든)(?![가-힣])/i;   // 둘 중 하나를 고르는 말
 const LINK = /^\s*([~–-]|에서|부터|내지|또는|혹은|아니면|or|이?나(?![가-힣]))|^\s*(이상|초과|이하|미만)?(이고|이며|에서|부터)?\s*(최대|최소)?\s*$/i;   // 앞뒤 숫자가 한 범위이거나 고르는 값
 const LIMIT = /이하|미만|이내|넘지|안\s*넘|까지|안쪽|보다\s*(작|낮|짧)/;
-const NOTEMPTY = /(공병|빈\s*(병|용기))(으로|로|이|은|는|가|를|을|도|\s|출시|납품|판매|상태|제공|생산|제작|발주)*((하|되)지\s*)?(아님|아니|아닌|않|안\s*(함|해|하|됨|돼|되)|말|제외|없|불가|금지|[xX](?![A-Za-z]))/;
+const EMPTY = /공병|빈\s*(병|용기)/, NOTEMPTY = new RegExp(`^(으로|로|이|은|는|가|를|을|도|\\s|출시|납품|판매|상태|제공|생산|제작|발주|제품|사용|필요|절대|하는|하면|하지|하|되면|되지|되|게|것|건|거|\\()*(${NEG})`);
+/* 공병이면 true, 아니라고 하면 false, 확실하지 않으면 null */
+function readEmpty(c) {
+  const e = c.match(EMPTY), t = clean(c.slice(e.index + e[0].length)), n = (t.match(new RegExp(NEG, 'g')) || []).length;
+  if (OR.test(c) || UNSURE.test(c) || n > 1) return null; if (n) return NOTEMPTY.test(t) ? false : null; return /충전|채워|채움|담아/.test(t) || new RegExp(`(${NEG})[가-힣]*\\s*$`).test(clean(c.slice(0, e.index)).replace(/.*말고\s*$/, '')) ? null : true;
+}
 const volU = u => /^(ml|cc|밀리리터|미리리터|리터|l)$/.test(u);
 function readMust(src) {
   const r = {}, said = {}, no = [], ask = [], set = (k, v, t) => { r[k] = v; said[k] = t; }, one = ONE.includes(S.ct), mats = [];
   for (const raw of src.normalize('NFKC').split('\n')) {
-    const line = raw.replace(/^\s*(\d+[.)]\s+|[-*•·]\s*)/, '').trim(); let part = '', miss = false, which = false, named = false; if (!line) continue;
+    const line = raw.replace(/^\s*(\d+[.)]\s+|[-*•·]\s*)/, '').trim(); let part = '', miss = false, which = false, named = false; if (!line) continue; const turn = new RegExp(`[,;·/.]\\s*(${NEG})`).test(clean(line));   // "본체 폭 60mm, 아닙니다"
+   
     for (const c of line.replace(/(이상|초과|이하|미만|부터|에서)\s*,\s*(?=(최대|최소)?\s*\d)/g, '$1 ').replace(/,\s*(?=(최대|최소)\s*\d)/g, ' ').split(/,(?!\d{3}(?!\d))|[;/·]|\s그리고\s|\s및\s/)) {
       const P = partsIn(c); let last = 0, held = part;
       const X = [...c.matchAll(/(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*(ml|cc|밀리리터|미리리터|미리|리터|l(?![a-z])|mm|cm|밀리|센치미터|센티미터|센치|센티)?/gi)], U = X.map(x => (x[2] || '').toLowerCase()), linked = i => i > 0 && i < X.length && (!U[i - 1] || !U[i] || volU(U[i - 1]) === volU(U[i])) && LINK.test(c.slice(X[i - 1].index + X[i - 1][0].length, X[i].index));
       for (const [i, x] of X.entries()) {
         const ctx = c.slice(last, x.index), rest = c.slice(x.index + x[0].length), after = rest.split(/\d/)[0], v0 = +x[1].replace(/,/g, ''), u = (x[2] || '').toLowerCase(), own = partsIn(ctx).pop(), size = /폭|너비|지름|직경|외경|높이|길이|두께|구멍|Ø|φ/i.test(ctx); last = x.index + x[0].length;
         if (!u) { if (size || /용량|파이/.test(ctx) || /^\s*(~|x|×|파이|인치|온스|oz)/i.test(after)) miss = true; if (own) part = own.k; continue; }
-        const range = linked(i) || linked(i + 1) || (X.length > 1 && /사이(?!즈)/.test(c)) || /~\s*$/.test(ctx) || /^\s*(~|x|×)/i.test(after) || /[x×]\s*$/i.test(ctx), over = /이상|초과|(?<!안\s*)넘(?!지)|보다\s*(크|높|길)/.test(after), neg = NOT.test(after), next = after.match(/^\s*(?:짜리|의|인)?\s*/)[0].length, nx = own ? null : partsIn(after).find(p => p.i === next), k = own ? own.k : nx ? nx.k : part; if (own || nx) part = k; let ok = false;
+        const range = linked(i) || linked(i + 1) || (X.length > 1 && /사이(?!즈)/.test(c)) || /~\s*$/.test(ctx) || /^\s*(~|x|×)/i.test(after) || /[x×]\s*$/i.test(ctx), over = /이상|초과|(?<!안\s*)넘(?!지)|보다\s*(크|높|길)/.test(after), neg = turn || NOT.test(after) || BAN.test(clean(ctx)), but = /이상|초과/.test(after) ? ' (이상 조건에서 이 값으로 정함)' : /이하|미만|이내|넘지/.test(after) ? ' (이하 조건에서 이 값으로 정함)' : '', next = after.match(/^\s*(?:짜리|의|인)?\s*/)[0].length, nx = own ? null : partsIn(after).find(p => p.i === next), k = own ? own.k : nx ? nx.k : part; if (own || nx) part = k; let ok = false;
         const liter = volU(u) || (u === '미리' && !size);
         if (range || neg) ok = false;
         else if (liter) { const v = u === '리터' || u === 'l' ? v0 * 1000 : v0; if (bare(ctx) && (!own || k === 'body') && !/^\s*(리필|샘플|씩)/.test(after) && v >= 1 && v <= 5000) { set('fill', v, `용량 ${v}ml`); ok = true; } }
         else {
           const q = +(/^(cm|센)/.test(u) ? v0 * 10 : v0).toFixed(3), tall = /높이|길이|전고/.test(ctx), wide = /폭|너비|지름|직경|외경/.test(ctx), strict = /미만|초과/.test(after), body = (!k || k === 'body') && bare(ctx);
           if (k === 'loop' || !k) { if (/구멍/.test(ctx) && bare(ctx.replace(/구멍|고리|키링/g, ' ')) && q >= 1.5 && q <= 15 && !over) { set('hole', q, `고리 구멍 ${q}mm`); ok = true; } }
-          if (!ok && body && /두께/.test(ctx)) { if (q >= .5 && q <= 4) { set('wall', q, `살두께 ${q}mm`); ok = true; } }
-          else if (!ok && body && wide && !tall) { if (q >= 10 && !strict) { set('w', q, `본체 폭 ${q}mm`); ok = true; } }
-          else if (!ok && body && tall && !wide) { if (/전체|전고|총/.test(ctx)) { if (q >= 10 && !over) { set('maxH', q, `전체 높이 ${q}mm 이하`); ok = true; } } else if (!named && !/본체|몸통|바디/.test(c.slice(0, x.index)) && (LIMIT.test(after) || /최대/.test(ctx))) { which = ok = true; } else if (q >= 10 && !strict) { set('h', q, `본체 높이 ${q}mm`); ok = true; } }
+          if (!ok && body && /두께/.test(ctx)) { if (q >= .5 && q <= 4) { set('wall', q, `살두께 ${q}mm${but}`); ok = true; } }
+          else if (!ok && body && wide && !tall) { if (q >= 10 && !strict) { set('w', q, `본체 폭 ${q}mm${but}`); ok = true; } }
+          else if (!ok && body && tall && !wide) { if (/전체|전고|총/.test(ctx)) { if (q >= 10 && !over) { set('maxH', q, `전체 높이 ${q}mm 이하`); ok = true; } } else if (!named && !/본체|몸통|바디/.test(c.slice(0, x.index)) && (LIMIT.test(after) || /최대/.test(ctx))) { which = ok = true; } else if (q >= 10 && !strict) { set('h', q, `본체 높이 ${q}mm${but}`); ok = true; } }
           else if (!ok && (k === 'clos' || (one && k === 'over')) && !wide && !/두께|구멍/.test(ctx) && /높이|길이|낮|짧/.test(ctx + after) && !over && q >= 5 && bare(ctx.replace(new RegExp(PART[0][1] + '|' + PART[1][1] + '|낮게|낮은|짧게|짧은', 'g'), ' '))) { set('maxC', q, `마개 높이 ${q}mm 이하`); ok = true; }
         }
         if (!ok) miss = true;
       }
       for (const m of c.matchAll(/(?<![A-Za-z])(PETG|PCTG|PET|HDPE|LDPE|PP|PE)(?![A-Za-z])/gi)) {   // 재질은 바로 붙은 부품 이름이 먼저
         const a = c.slice(0, m.index), b = c.slice(m.index + m[0].length), near = P.filter(p => p.i < m.index && /^\s*(은|는|이|가|의|도)?\s*(재질|소재)?(은|는|이|가|도)?\s*[:=(]?\s*$/.test(c.slice(p.i + p.t.length, m.index))).pop(), foll = P.find(p => p.i >= m.index + m[0].length && /^\s*(재질|소재)?(의|로 된|으로 된)?\s*$/.test(b.slice(0, p.i - m.index - m[0].length))), any = near || foll || P.filter(p => p.i < m.index).pop() || P.find(p => p.i > m.index), k = any ? any.k : held;
-        if ((k && k !== 'body') || OR.test(c) || NOT.test(b.split(/PETG|PCTG|PET|HDPE|LDPE|PP|PE/i)[0])) miss = true; else mats.push([m[1].toUpperCase(), line]);
+        if ((k && k !== 'body') || OR.test(c) || turn || BAN.test(clean(a)) || NOT.test(b.split(/PETG|PCTG|PET|HDPE|LDPE|PP|PE/i)[0])) miss = true; else mats.push([m[1].toUpperCase(), line]);
       }
       if (P.length) part = P[P.length - 1].k; if (/본체|몸통|바디/.test(c)) named = true;
-      if (/공병|빈\s*(병|용기)/.test(c)) { if (OR.test(c) || /(공병|빈\s*(병|용기))\s*(출시\s*)?(인지|여부|미정)/.test(c)) miss = true; else if (NOTEMPTY.test(c)) set('empty', false, '공병 아님'); else if (r.empty !== false) set('empty', true, '공병으로 출시'); }
-      const lo = !one && c.match(/(스프레이|펌프|마개|분무기|스포이드)[^\d]*?(낮|짧)(.*)/); if (lo) { if (/^(지|추지|아지)/.test(lo[3]) || NOT.test(lo[3])) miss = true; else r.low = true; }
+      if (/공병|빈\s*(병|용기)/.test(c)) { const e = turn ? null : readEmpty(c); if (e === null) miss = true; else if (!e) set('empty', false, '공병 아님'); else if (r.empty !== false) set('empty', true, '공병으로 출시'); }
+      const lo = !one && c.match(/(스프레이|펌프|마개|분무기|스포이드)([^\d]*?)(낮|짧)(.*)/); if (lo) { if (turn || /(안|덜)\s*$/.test(lo[2]) || /^(지|추지|아지)/.test(lo[4]) || NOT.test(lo[4])) miss = true; else r.low = true; }
     }
     if (which) ask.push(line); if (miss) no.push(line);
   }
@@ -188,10 +200,10 @@ function reqs() {
 /* ---- 저장 / 되돌리기 ---- */
 const snap = () => JSON.stringify(S); function push() { const s = snap(); if (hist[hist.length - 1] !== s) hist.push(s); if (hist.length > 60) hist.shift(); $('bUndo').disabled = false; }
 $('bUndo').onclick = () => { const s = hist.pop(); if (!s) return; const d = S.demo; const o = JSON.parse(s); if (!d && o.rot !== S.rot) { toast('사진을 돌리기 전으로는 되돌릴 수 없어요'); hist = []; form(); return; } S = o; S.demo = d; if (document.activeElement) document.activeElement.blur(); applyMust(false); change(); };
-let full = false; function store() {
+let full = ''; function store() {
   let none = false;
-  clearTimeout(saveT); saveT = 0; const url = S.demo || !photo ? null : photo.url; try { localStorage.setItem(KEY, JSON.stringify({S, photo: url})); full = false; }
-  catch (e) { try { localStorage.setItem(KEY, JSON.stringify({S, photo: null})); } catch (e2) { none = true; } if ((url || none) && !full) { full = true; toast(`브라우저 저장 공간이 부족해 ${none ? '작업이' : '사진은'} 자동 저장되지 않아요. 저장 버튼으로 파일을 받아 두세요`); } }
+  clearTimeout(saveT); saveT = 0; const url = S.demo || !photo ? null : photo.url; try { localStorage.setItem(KEY, JSON.stringify({S, photo: url})); full = ''; }
+  catch (e) { try { localStorage.setItem(KEY, JSON.stringify({S, photo: null})); } catch (e2) { none = true; } const now = none ? '글' : url ? '사진' : ''; if (now && now !== full) { full = now; toast(`브라우저 저장 공간이 부족해 ${none ? '작업이' : '사진은'} 자동 저장되지 않아요. 저장 버튼으로 파일을 받아 두세요`); } }
 }
 function keep() { clearTimeout(saveT); saveT = setTimeout(store, 500); }
 addEventListener('pagehide', () => { if (saveT) store(); });
