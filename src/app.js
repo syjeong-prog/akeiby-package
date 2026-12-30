@@ -340,6 +340,7 @@ if (linkBtn) linkBtn.onclick = async () => {
     if (S.els.length) { syncCopy(); toast('문안을 캔버스에 반영했어요'); }
   } catch (e) {
     const c = e && e.code;
+    if (e && /^gs_/.test(e.message) && gsSaved().url) { msg('저장된 연결 주소에서 답이 없어요.'); return gsAsk('예전 연결 주소가 저장돼 있어요. 연결 키를 다시 넣고 저장해 주세요.'); }
     if (e && (e.message === 'gs_load' || e.message === 'gs_timeout')) return msg('Apps Script에서 답이 없어요. ① 웹 앱 URL이 …/exec로 끝나는지 ② 배포 액세스가 ‘모든 사용자’ 또는 ‘회사 내 사용자’인지 ③ 회사 내 사용자로 배포했다면 이 브라우저가 회사 구글 계정에 로그인돼 있는지 ④ 코드를 고친 뒤 새 버전으로 다시 배포했는지 확인해 주세요.');
     msg(c === 'server_not_connected' || c === 'needs_reauth' ? 'Google Slides 연결이 필요해요. claude.ai 설정 › 커넥터에서 Google Slides를 연결한 뒤 다시 눌러 주세요.' : c === 'not_granted' || c === 'denied' ? '슬라이드 읽기를 허용해야 불러올 수 있어요.' : '불러오지 못했어요: ' + ((e && e.message) || e));
   }
@@ -361,25 +362,31 @@ function gsJsonp(url, q) {
 let gsMem = null;
 const gsBadKey = m => /키가 맞지 않/.test(m || '');
 function gsSaved() { if (gsMem) return gsMem; try { return JSON.parse(localStorage.getItem('akeiby-gs2') || '{}') || {}; } catch (e) { return {}; } }
-function gsCfg() { const s = gsSaved(); return { url: s.url || (window.GS_DEFAULT || {}).url || '', key: s.key || '' }; }
+function gsCfg() { const s = gsSaved(); return { url: (gsUrlOk(s.url) && s.url) || (window.GS_DEFAULT || {}).url || '', key: s.key || '' }; }
 const GS_NO_ANSWER = '연결 확인을 못 했어요. 인터넷 연결과, 이 브라우저가 회사 구글 계정에 로그인돼 있는지 확인한 뒤 다시 눌러 주세요.';
 function gsState(t, bad) { const g = gsCfg(); $('gsState').textContent = t || (g.key ? '키가 저장돼 있어요. 바꿀 때만 새 키를 넣고 저장하세요.' : '이 브라우저에서 처음 한 번만 넣으면 돼요.'); $('gsState').classList.toggle('bad', !!bad); $('gsSum').textContent = g.key ? '연결 키 (저장됨)' : '연결 키 넣기'; }
 function gsAsk(t) { $('gsBox').open = true; gsState(t, true); $('gsKey').focus(); }
 async function gsSave() {
-  const key = $('gsKey').value.trim(), typed = $('gsUrl').value.trim(), def = (window.GS_DEFAULT || {}).url || '', url = typed || def;
+  const key = $('gsKey').value.trim(), typed = $('gsUrl').value.trim(), def = (window.GS_DEFAULT || {}).url || '';
   if (!key) return gsAsk('연결 키를 붙여넣어 주세요.');
-  if (!gsUrlOk(url)) return gsState(url ? '웹 앱 URL은 https://script.google.com/macros/s/…/exec 형태여야 해요.' : '연결 주소가 비어 있어요.', true);
+  // 예전에 저장해 둔 주소는 이미 끊겼을 수 있어 기본 주소부터 확인. 방금 직접 바꿔 넣은 주소는 그 주소부터 확인
+  const old = typed === (gsSaved().url || ''), urls = [...new Set(old ? [def, typed] : [typed, def])].filter(gsUrlOk);
+  if (!urls.length) return gsState(typed || def ? '웹 앱 URL은 https://script.google.com/macros/s/…/exec 형태여야 해요.' : '연결 주소가 비어 있어요.', true);
   $('gsSave').disabled = true; gsState('확인하는 중…');
   try {
-    const j = await gsJsonp(url, new URLSearchParams({ key, check: 1 }));
-    // 예전 스크립트는 check를 몰라 슬라이드 오류를 돌려주지만, 그때도 키는 맞은 것
-    if (gsBadKey(j && j.error)) return gsAsk('키가 맞지 않아요');
-    if (!j || (!j.ok && !/슬라이드를 열 수 없어요/.test(j.error || ''))) return gsState('저장하지 못했어요: ' + ((j && j.error) || '알 수 없는 답'), true);
+    let url = '', bad = false, err = '';
+    for (const u of urls) {
+      let j; try { j = await gsJsonp(u, new URLSearchParams({ key, check: 1 })); } catch (e) { continue; }
+      // 예전 스크립트는 check를 몰라 슬라이드 오류를 돌려주지만, 그때도 키는 맞은 것
+      if (j && (j.ok || /슬라이드를 열 수 없어요/.test(j.error || ''))) { url = u; break; }
+      if (gsBadKey(j && j.error)) bad = true; else err = (j && j.error) || '알 수 없는 답';
+    }
+    if (!url) return bad ? gsAsk('키가 맞지 않아요') : gsState(err ? '저장하지 못했어요: ' + err : GS_NO_ANSWER, true);
     const rec = { url: url === def ? '' : url, key };
     gsMem = rec; let kept = true; try { localStorage.setItem('akeiby-gs2', JSON.stringify(rec)); } catch (e) { kept = false; }
-    $('gsKey').value = ''; gsState(kept ? '저장했어요. 이 브라우저에서는 다시 묻지 않아요.' : '연결했어요. 다만 이 브라우저는 저장을 막아 두어서, 창을 닫으면 다시 넣어야 해요.');
+    $('gsKey').value = ''; $('gsUrl').value = rec.url; gsState(kept ? '저장했어요. 이 브라우저에서는 다시 묻지 않아요.' : '연결했어요. 다만 이 브라우저는 저장을 막아 두어서, 창을 닫으면 다시 넣어야 해요.');
     $('lkMsg').textContent = '연결됐어요. 슬라이드 링크를 넣고 불러오기를 누르세요.';
-  } catch (e) { gsState(GS_NO_ANSWER, true); } finally { $('gsSave').disabled = false; }
+  } finally { $('gsSave').disabled = false; }
 }
 const gsUrlOk = u => /^https:\/\/script\.google(usercontent)?\.com\/.+\/exec/.test(u) || /^http:\/\/localhost[:/]/.test(u);
 function gsInit() {
