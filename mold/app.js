@@ -75,6 +75,8 @@ function told(said, no) {
   put('read', yes.length ? '계산에 반영했어요: ' + yes.join(', ') : ''); put('unread', [no.length ? '계산에 넣지 못했어요. 도면에는 글로만 들어가요: ' + no.join(' / ') : '', own.length ? '칸에 적은 값이 달라서 칸의 값으로 계산해요: ' + own.join(', ') : ''].filter(Boolean).join('\n'));
 }
 const mine = k => !!(S.touched && S.touched[k]) && S[k] !== '', touch = k => { S.touched = {...S.touched, [k]: 1}; };   // 사람이 직접 넣은 값인지
+const auto = k => !!(S.auto && S.auto[k]) && same(S[k], S.auto[k][0]);   // 요청사항에서 온 값인지
+const pick = (k, v) => { if (mine(k)) return S[k]; if (auto(k)) { S.auto[k] = [S.auto[k][0], v]; return S[k]; } return v; };   // 직접 넣은 값과 요청사항 값은 두고, 나머지만 새 값으로
 
 /* ---- 상태 -> 계산용 spec ---- */
 function spec(neck) {
@@ -101,7 +103,7 @@ function calc() { clearTimeout(timer); timer = setTimeout(() => { try { build();
 function results() {
   const N = $('nums'), W = $('warn'); N.textContent = W.textContent = ''; const li = (t, bad) => { const e = document.createElement('li'); e.textContent = t; if (bad) e.className = 'bad'; W.append(e); }; if (badFill()) { li(String(S.fill).trim() ? '용량은 1ml부터 5000ml까지 넣을 수 있어요.' : '용량을 적어 주세요. 용량이 있어야 치수를 계산해요.', 1); return; } if (!model) { li('이 값으로는 계산이 안 돼요. 방금 바꾼 값을 되돌려 주세요.', 1); return; }
   const m = model, f = x => String(+x.toFixed(1)); [['본체', m.b.tube ? `Ø${f(m.D)} × ${f(m.H)}mm, 끝 폭 ${f(m.W)}mm` : m.b.dr < .999 ? `${f(m.W)} × ${f(m.D)} × ${f(m.H)}mm` : `Ø${f(m.W)} × ${f(m.H)}mm`], ['전체 높이', f(m.top) + 'mm'], ['입구까지', m.vol.toFixed(0) + 'ml'], [Sheets.NM[m.ct], f(m.ch) + 'mm'], ['넥', m.neckUsed + (S.neck === 'auto' ? ' (자동)' : '')], ...(m.oc ? [['캡', `Ø${f(m.cod)} × ${f(m.chh)}mm`]] : [])].forEach(([a, b]) => { const d = document.createElement('div'), t = document.createElement('dt'), v = document.createElement('dd'); t.textContent = a; v.textContent = b; d.append(t, v); N.append(d); });
-  if (S.demo) li('사진 없이 기본 모양으로 그린 도면이에요. 점을 끌어 모양을 바꾸거나 사진을 올려 주세요.'); m.warn.forEach(w => li(w.t, w.bad)); probs.forEach(p => li(p, 1));
+  if (S.demo) li('사진 없이 기본 모양으로 그린 도면이에요. 점을 끌어 모양을 바꾸거나 사진을 올려 주세요.'); m.warn.forEach(w => li(w.t, w.bad)); if (m.uc) li(`세로 볼륨의 골이 깊어 금형에서 뺄 때 약 ${f(m.uc)}mm 걸릴 수 있어요. 제조사 확인이 필요해요.`); probs.forEach(p => li(p, 1));
 }
 
 /* ---- 사진 위 맞추기 ---- */
@@ -148,7 +150,7 @@ function form() {
   $('oFl').hidden = S.sec !== 'fluted'; $('oDr').hidden = S.sec !== 'oval' && S.sec !== 'rounded_rect'; $('oCr').hidden = S.sec !== 'rounded_rect'; $('oRs').hidden = S.sec === 'fluted' && S.domed; $('oLp').hidden = !S.loop; $('headO').textContent = S.head + '%'; $('depthO').textContent = S.depth + '%'; $('drO').textContent = S.dr + '%'; $('crO').textContent = S.cr + '%'; $('bUndo').disabled = !hist.length; if (S.w || S.h || S.maxH || S.maxC) $('dSize').open = true;
 }
 const change = () => { form(); if (!tab) overlay(); calc(); keep(); };
-let editing = null; F.forEach(k => { const e = $(k); e.addEventListener('focus', () => editing = null); e.addEventListener('input', () => { if (editing !== k) { push(); editing = k; } touch(k); S[k] = e.type === 'checkbox' ? e.checked : e.type === 'range' || k === 'count' ? +e.value : e.value; if (k === 'must') applyMust(true); else told(); if ((k === 'must' || k === 'fill') && +S.fill > 0) S.name = S.name.replace(/^[\d.]+\s*ml/i, S.fill + 'ml'); if (e.type === 'checkbox') editing = null; change(); }); });
+let editing = null; F.forEach(k => { const e = $(k); e.addEventListener('focus', () => editing = null); e.addEventListener('input', () => { if (editing !== k) { push(); editing = k; } touch(k); S[k] = e.type === 'checkbox' ? e.checked : e.type === 'range' || k === 'count' ? +e.value : e.value; if (k === 'must') applyMust(true); else told(); if ((k === 'must' || k === 'fill') && +S.fill > 0) S.name = S.name.replace(/^[\d.]+\s*ml/i, S.fill + 'ml'); if (S.demo && S.ct === 'mist' && (k === 'must' || k === 'fill')) ['w', 'h'].forEach(d => { if (!mine(d) && !auto(d) && (S[d] === '' || S[d] === DEF[d])) S[d] = +S.fill === DEF.fill ? DEF[d] : ''; }); if (e.type === 'checkbox') editing = null; change(); }); });
 $('sec').onclick = e => { const b = e.target.closest('button'); if (b) { push(); touch('sec'); S.sec = b.dataset.v; change(); } };
 /* 사진에서 잰 마개 조각을 종류에 맞는 부품 수로 바꾼다 */
 function parts(st, ct, W, H0) {
@@ -157,8 +159,8 @@ function parts(st, ct, W, H0) {
   if (ct === 'mist' && st.length === 2) return [st[0], [st[1][0] * 1.08, st[1][1] * .2], [st[1][0], st[1][1] * .8]]; return T.map(x => [x[1] / d * D, x[2] / h * H]);
 }
 function setType(t) {   // 종류만 바꾸고 사진과 용량, 요청사항은 그대로
-  const was = TY[S.ct].S || {}, now = TY[t].S || {}, m = S.m; if (!(S.auto && S.auto.wall) && S.wall === (was.wall || 1)) S.wall = now.wall || 1; if (!(S.auto && S.auto.mat) && (!S.mat || S.mat === (was.mat || DEF.mat))) S.mat = now.mat || DEF.mat; if (t !== S.ct) S.neck = 'auto';
-  if (t === 'tube') { S.sec = 'tube'; m.prof = [[0, 1], [1, .637]]; S.loop = false; } else if (S.sec === 'tube') { S.sec = 'round'; m.prof = [[0, 1], [1, 1]]; } if (t === 'jar') S.rs = 2; else if (S.ct === 'jar') S.rs = 12;
+  const was = TY[S.ct].S || {}, now = TY[t].S || {}, m = S.m; const own = k => auto(k) ? S.auto[k][1] : S[k]; if (own('wall') === '' || +own('wall') === (was.wall || 1)) S.wall = pick('wall', now.wall || 1); if (!own('mat') || own('mat') === (was.mat || DEF.mat)) S.mat = pick('mat', now.mat || DEF.mat); if (t !== S.ct) S.neck = 'auto';
+  if (t === 'tube') { S.sec = 'tube'; m.prof = [[0, 1], [1, .637]]; S.loop = false; } else if (S.sec === 'tube') { S.sec = 'round'; m.prof = [[0, 1], [1, 1]]; } if (t === 'jar') S.rs = pick('rs', 2); else if (S.ct === 'jar') S.rs = pick('rs', 12);
   m.stack = parts(m.stack, t, 2 * m.hw); S.ct = t; if (ONE.includes(t)) { S.oc = S.low = false; S.closed = null; }
 }
 function base(t) {   // 사진이 없을 때의 기본 모양
@@ -167,9 +169,9 @@ function base(t) {   // 사진이 없을 때의 기본 모양
   const st = Geom.STACK[t], h = st.reduce((a, x) => a + x[2], 0), W = Math.min(430, 780 / (T.hr + h)); Object.assign(S, {...keepV, name: `${T.f}ml ${T.n}`, ct: t, fill: T.f, w: '', h: '', maxC: '', low: false, empty: false, sec: 'round', loop: false, oc: false, color: ''}, T.S || {}, had); if (!had.name) S.name = `${S.fill}ml ${T.n}`; S.m = {cx: 450, bottom: 900, top: 900 - W * T.hr, hw: W / 2, prof: [[0, 1], [1, T.top || 1]], stack: st.map(x => [x[1] * W, x[2] * W]), cap: [W * .7, W * .7]};
 }
 $('types').onclick = async e => {
-  const b = e.target.closest('button'); if (!b || (b.dataset.v === S.ct && S.picked)) return; const t = b.dataset.v; push(); if (ctl) ctl.abort();
+  const b = e.target.closest('button'); if (!b || (b.dataset.v === S.ct && S.picked)) return; const t = b.dataset.v, nk = t !== S.ct && S.neck !== 'auto'; push(); if (ctl) ctl.abort();
   if (S.demo) { base(t); S.demo = true; } else { const turn = t === 'tube' && !S.rot; setType(t); if (turn) { await rotate(2); msg('튜브는 캡이 위로 가게 돌려서 맞춰요. 도면 첫 장에는 원래 방향으로 들어가요.'); } else if (det) use(det); }
-  S.picked = true; tab = 0; tabsUi(); applyMust(true); layout(); change();
+  S.picked = true; tab = 0; tabsUi(); applyMust(true); layout(); change(); if (nk) toast('용기 종류가 바뀌어 넥 규격을 자동으로 돌렸어요');
 };
 function reqs() {
   const L = [...(TY[S.ct].req || []), ...REQ], has = linesOf(S.must), b = $('reqs'), key = L.join() + '|' + has.join(); if (b.dataset.k === key) return; b.dataset.k = key; const foc = b.contains(document.activeElement) && document.activeElement.textContent; b.textContent = '';
@@ -180,8 +182,9 @@ function reqs() {
 const snap = () => JSON.stringify(S); function push() { const s = snap(); if (hist[hist.length - 1] !== s) hist.push(s); if (hist.length > 60) hist.shift(); $('bUndo').disabled = false; }
 $('bUndo').onclick = () => { const s = hist.pop(); if (!s) return; const d = S.demo; const o = JSON.parse(s); if (!d && o.rot !== S.rot) { toast('사진을 돌리기 전으로는 되돌릴 수 없어요'); hist = []; form(); return; } S = o; S.demo = d; if (document.activeElement) document.activeElement.blur(); applyMust(false); change(); };
 let full = false; function store() {
+  let none = false;
   clearTimeout(saveT); saveT = 0; const url = S.demo || !photo ? null : photo.url; try { localStorage.setItem(KEY, JSON.stringify({S, photo: url})); full = false; }
-  catch (e) { try { localStorage.setItem(KEY, JSON.stringify({S, photo: null})); } catch (e2) { } if (url && !full) { full = true; toast('브라우저 저장 공간이 부족해 사진은 자동 저장되지 않아요. 저장 버튼으로 파일을 받아 두세요'); } }
+  catch (e) { try { localStorage.setItem(KEY, JSON.stringify({S, photo: null})); } catch (e2) { none = true; } if ((url || none) && !full) { full = true; toast(`브라우저 저장 공간이 부족해 ${none ? '작업이' : '사진은'} 자동 저장되지 않아요. 저장 버튼으로 파일을 받아 두세요`); } }
 }
 function keep() { clearTimeout(saveT); saveT = setTimeout(store, 500); }
 addEventListener('pagehide', () => { if (saveT) store(); });
@@ -264,9 +267,9 @@ Reply with only JSON: {"left":x,"right":x,"bottom":y,"shoulder":y,"widths":[[t,w
 left/right: outermost edges of the body at its widest. bottom: y where the straight side walls end at the base (if perspective makes the front of the base bulge downward, use the side edge plus its corner, not the lowest front point). shoulder: y of the top of the body, just below the neck or closure. widths: body width w at height fraction t (0=bottom, 1=shoulder); 2 points if the sides are straight, up to 6 for curved sides; ignore corner rounding. parts: from bottom to top, width and height of: ${partsT}. Exactly ${NAMES[ct].length} entries. cap: width and height of the separate outer cap if one is visible in the crop, else null.`, {images: [await gridShot(...c, false), await gridShot(...c, true)], signal: my.signal});
     if (my.signal.aborted) return; const l = +b.left, r = +b.right, bo = +b.bottom, sh = +b.shoulder; if (![l, r, bo, sh].every(isFinite) || r - l < 10 || bo - sh < 10) throw {code: 'invalid_json'}; if (JSON.stringify(S.m) !== before && !confirmMoved()) return;
     push(); endBox(); if (ct !== S.ct) setType(ct); let pr = (b.widths || []).map(p => [num(p[0], 0, 1, 0), num(p[1], 5, W, r - l)]).sort((p, q) => p[0] - q[0]).filter((p, i, A) => !i || p[0] - A[i - 1][0] > .03); if (pr.length < 2) pr = [[0, r - l], [1, r - l]]; pr[0][0] = 0; pr[pr.length - 1][0] = 1; const hw = pr[0][1] / 2;
-    if (ct === 'tube') pr = [[0, 2 * hw], [1, 2 * hw * .637]]; Object.assign(S, {ct, sec: ct === 'tube' ? 'tube' : mine('sec') && S.sec !== 'tube' ? S.sec : ['round', 'fluted', 'oval', 'rounded_rect'].includes(a.section) ? a.section : 'round', count: Math.round(num(a.count, 5, 40, 10)), depth: num(a.flute_depth_pct, 1, 12, 5), domed: !!a.domed, dr: Math.round(num(a.thickness_pct, 25, 100, 60)), cr: Math.round(num(a.corner_pct, 2, 48, 12)), oc: !ONE.includes(ct) && (mine('oc') ? S.oc : !!a.outer_cap), loop: mine('loop') ? S.loop : !!a.loop, color: S.color || String(a.color || '').slice(0, 24)}); if (a.name && /^[\d.]+ml 용기$/.test(S.name)) S.name = `${S.fill}ml ${String(a.name).slice(0, 26)}`;
+    if (ct === 'tube') pr = [[0, 2 * hw], [1, 2 * hw * .637]]; Object.assign(S, {ct, sec: ct === 'tube' ? 'tube' : mine('sec') && S.sec !== 'tube' ? S.sec : ['round', 'fluted', 'oval', 'rounded_rect'].includes(a.section) ? a.section : 'round', count: pick('count', Math.round(num(a.count, 5, 40, 10))), depth: pick('depth', num(a.flute_depth_pct, 1, 12, 5)), domed: pick('domed', !!a.domed), dr: pick('dr', Math.round(num(a.thickness_pct, 25, 100, 60))), cr: pick('cr', Math.round(num(a.corner_pct, 2, 48, 12))), oc: !ONE.includes(ct) && pick('oc', !!a.outer_cap), loop: pick('loop', !!a.loop), color: S.color || String(a.color || '').slice(0, 24)}); if (a.name && /^[\d.]+ml 용기$/.test(S.name)) S.name = `${S.fill}ml ${String(a.name).slice(0, 26)}`;
     const st = (b.parts || []).slice(0, 3).map(p => [num(p[0], 6, W, 40), num(p[1], 4, H, 20)]), d = 2 * hw; S.m = {cx: (l + r) / 2, bottom: bo, top: sh, hw, prof: pr.map(p => [p[0], p[1] / 2 / hw]), stack: st.length === NAMES[ct].length ? st : Geom.STACK[ct].map(x => [x[1] * d, x[2] * d]), cap: [d * .68, d * .62]}; if (Array.isArray(b.cap)) S.m.cap = [num(b.cap[0], 6, W, d * .68), num(b.cap[1], 6, H, d * .62)]; else S.m.cap[1] = S.m.stack.reduce((q, x) => q + x[1], 0) * 1.05;
-    if (document.activeElement) document.activeElement.blur(); change(); msg(a.supported === false ? '이 모양은 정확히 그릴 수 없어요. ' + String(a.why || '').slice(0, 80) : '다 읽었어요. 선이 사진과 어긋난 곳만 끌어서 맞춰 주세요.');
+    applyMust(true); if (document.activeElement) document.activeElement.blur(); change(); msg(a.supported === false ? '이 모양은 정확히 그릴 수 없어요. ' + String(a.why || '').slice(0, 80) : '다 읽었어요. 선이 사진과 어긋난 곳만 끌어서 맞춰 주세요.');
   } catch (e) { if (my.signal.aborted || (e && e.code === 'cancelled')) msg('멈췄어요. 점을 직접 끌어 맞춰도 돼요.'); else { const c = e && e.code; if (['not_granted', 'sampling_disabled', 'images_unavailable', 'not_declared', 'capability_disabled'].includes(c)) { sample = null; $('bScan').hidden = true; msg('Claude 없이 쓰고 있어요. 점을 끌어 용기에 맞춰 주세요.'); } else msg(c === 'rate_limited' ? '지금은 Claude를 쓸 수 없어요. 점을 직접 끌어 맞추거나 나중에 다시 눌러 주세요.' : 'Claude가 읽지 못했어요. 점을 직접 끌어 맞추거나 다시 눌러 주세요.'); if (!c) console.error(e); } }
   finally { if (ctl === my) { ctl = null; $('bScan').textContent = 'Claude로 사진 다시 읽기'; delete $('bScan').dataset.busy; } }
 }
