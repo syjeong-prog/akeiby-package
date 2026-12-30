@@ -1,25 +1,36 @@
 /**
  * AKEIBY 패키지 자동 작업기 ↔ 구글 슬라이드 연결용 Apps Script
  *
- * 설치 (한 번만)
- * 1. script.google.com › 새 프로젝트 › 이 코드를 전부 붙여넣기
- * 2. 아래 KEY를 아무도 모르는 긴 문자열로 바꾸기 (작업기에 넣을 '연결 키')
- * 3. 배포 › 새 배포 › 유형: 웹 앱
+ * 키는 이 코드에 적지 않아요. 프로젝트 설정 › 스크립트 속성의 KEY 에만 저장돼요. (저장소가 공개라서 코드에 적으면 누구나 볼 수 있어요)
+ *
+ * [이미 쓰고 있는 연결의 코드나 키를 바꿀 때]
+ * 1. 이 코드를 전부 붙여넣고 저장
+ * 2. 위쪽 함수 목록에서 makeKey 를 고르고 실행 → 새 키가 만들어져 스크립트 속성에 저장돼요
+ *    (KEY 가 이미 있으면 먼저 스크립트 속성에서 지우고 실행. 이 코드가 배포된 뒤에는 키만 바꾸면 바로 적용돼요)
+ * 3. 왼쪽 톱니바퀴(프로젝트 설정) › 맨 아래 스크립트 속성 › KEY 의 값이 연결 키예요
+ * 4. 배포 › 배포 관리 › 연필(수정) › 버전: 새 버전 › 배포
+ *    ※ '새 배포'는 누르지 마세요. 새 주소가 생기고, 예전 배포에서 예전 키가 계속 통할 수 있어요.
+ * 5. 배포 관리 목록에 다른 활성 배포가 있으면 보관처리
+ * 6. 작업기 › 2. 문안 › '연결 키'에 새 키를 붙여넣고 저장
+ *
+ * [완전히 처음 설치할 때만]
+ * 새 프로젝트에 위 1~3번을 한 뒤, 배포 › 새 배포 › 유형: 웹 앱
  *      - 다음 사용자 인증정보로 실행: 나
  *      - 액세스 권한이 있는 사용자: 모든 사용자  (회사 정책상 안 보이면 '와이비케이코퍼레이션 내 모든 사용자')
- *    (키가 맞을 때만 응답해요. 슬라이드는 배포한 계정이 볼 수 있는 것만 읽혀요.
- *     '회사 내 사용자'로 배포했다면 작업기를 여는 브라우저가 회사 구글 계정에 로그인돼 있어야 해요.)
- * ※ 코드를 고친 뒤에는 배포 › 배포 관리 › 수정(연필) › 버전: 새 버전 › 배포 를 해야 반영돼요.
- * 4. 처음 배포할 때 나오는 권한 허용 › 웹 앱 URL(…/exec) 복사
- * 5. 작업기 › 2. 문안 › 'Apps Script 연결'에 URL과 키 입력
+ * 나온 웹 앱 URL 은 작업기 › 연결 키 › '연결 주소 바꾸기'에 넣어요.
  */
-const KEY = 'RnEEL3OTN7ymPFXnYU_dQN4E';
+function makeKey() {
+  const props = PropertiesService.getScriptProperties();
+  if (props.getProperty('KEY')) throw new Error('이미 키가 있어요. 바꾸려면 프로젝트 설정 › 스크립트 속성에서 KEY 를 지우고 다시 실행하세요.');
+  props.setProperty('KEY', (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, ''));
+}
 
 function doGet(e) {
   const p = e.parameter || {};
   CALLBACK = /^[A-Za-z_$][\w$]*$/.test(p.callback || '') ? p.callback : '';
-  if (KEY === '여기에-연결-키를-넣으세요') return out({ error: 'Apps Script 코드의 KEY를 바꾸고 새 버전으로 다시 배포해 주세요' });
+  const KEY = PropertiesService.getScriptProperties().getProperty('KEY');
   if (!KEY || p.key !== KEY) return out({ error: '연결 키가 맞지 않아요' });
+  if (p.check) return out({ ok: true });
   try {
     const pres = SlidesApp.openById(p.id);
     const slides = pres.getSlides();

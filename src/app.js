@@ -304,7 +304,7 @@ if (linkBtn) linkBtn.onclick = async () => {
   if (!pid) return msg('구글 슬라이드 링크를 확인해 주세요.');
   const mcp = await cuse('mcp');
   const gs = gsCfg();
-  if (!mcp && !gs.url) { $('gsBox').open = true; return msg('이 파일에서 링크로 불러오려면 아래 ‘Apps Script 연결’을 한 번 설정해 주세요.'); }
+  if (!mcp && !(gs.url && gs.key)) { msg('처음 한 번만 연결 키를 넣어 주세요.'); return gsAsk('연결 키를 붙여넣고 저장을 눌러 주세요.'); }
   try {
     msg('슬라이드 불러오는 중…');
     let els, viaGs = !mcp;
@@ -321,12 +321,13 @@ if (linkBtn) linkBtn.onclick = async () => {
       const pes = (pg && (pg.pageElements || (pg.content && pg.content.pageElements))) || [];
       els = pes.map(e => { const te = (e.shape && e.shape.text && e.shape.text.textElements) || [], runs = te.filter(x => x.textRun).map(x => ({ t: x.textRun.content || '', b: !!(x.textRun.style && x.textRun.style.bold) }));
         return { text: runs.map(r => r.t).join(''), btext: boldMark(runs), x: (e.transform && e.transform.translateX) || 0, y: (e.transform && e.transform.translateY) || 0 }; });
-    } catch (e) { if (!gs.url) throw e; viaGs = true; }
+    } catch (e) { if (!(gs.url && gs.key)) throw e; viaGs = true; }
     if (viaGs) {
       if (!no && !sid) return msg('슬라이드 번호를 넣거나, 그 슬라이드를 연 상태의 링크를 넣어 주세요.');
       const q = new URLSearchParams({ key: gs.key, id: pid }); if (no) q.set('n', no); else q.set('slide', sid);
-      if (!/^https:\/\/script\.google(usercontent)?\.com\/.+\/exec/.test(gs.url) && !/localhost/.test(gs.url)) return msg('웹 앱 URL은 https://script.google.com/macros/s/…/exec 형태여야 해요 (…/dev 말고 …/exec).');
+      if (!gsUrlOk(gs.url)) return msg('웹 앱 URL은 https://script.google.com/macros/s/…/exec 형태여야 해요 (…/dev 말고 …/exec).');
       const j = await gsJsonp(gs.url, q);
+      if (gsBadKey(j.error)) { msg('키가 맞지 않아요'); return gsAsk('키가 맞지 않아요. 새로 받은 연결 키를 넣고 저장해 주세요.'); }
       if (j.error) return msg('불러오지 못했어요: ' + j.error);
       els = j.elements || [];
     }
@@ -339,6 +340,7 @@ if (linkBtn) linkBtn.onclick = async () => {
     if (S.els.length) { syncCopy(); toast('문안을 캔버스에 반영했어요'); }
   } catch (e) {
     const c = e && e.code;
+    if (e && /^gs_/.test(e.message) && gsSaved().url) { msg('저장된 연결 주소에서 답이 없어요.'); return gsAsk('예전 연결 주소가 저장돼 있어요. 연결 키를 다시 넣고 저장해 주세요.'); }
     if (e && (e.message === 'gs_load' || e.message === 'gs_timeout')) return msg('Apps Script에서 답이 없어요. ① 웹 앱 URL이 …/exec로 끝나는지 ② 배포 액세스가 ‘모든 사용자’ 또는 ‘회사 내 사용자’인지 ③ 회사 내 사용자로 배포했다면 이 브라우저가 회사 구글 계정에 로그인돼 있는지 ④ 코드를 고친 뒤 새 버전으로 다시 배포했는지 확인해 주세요.');
     msg(c === 'server_not_connected' || c === 'needs_reauth' ? 'Google Slides 연결이 필요해요. claude.ai 설정 › 커넥터에서 Google Slides를 연결한 뒤 다시 눌러 주세요.' : c === 'not_granted' || c === 'denied' ? '슬라이드 읽기를 허용해야 불러올 수 있어요.' : '불러오지 못했어요: ' + ((e && e.message) || e));
   }
@@ -356,13 +358,44 @@ function gsJsonp(url, q) {
     document.head.appendChild(s);
   });
 }
-function gsCfg() { let s = {}; try { s = JSON.parse(localStorage.getItem('akeiby-gs2') || '{}'); } catch (e) { } return s.url ? s : Object.assign({}, window.GS_DEFAULT || {}); }
+// 구글 슬라이드 연결: 주소는 기본값(GS_DEFAULT)을 쓰고, 연결 키는 이 브라우저에만 저장 (코드에는 키를 두지 않음)
+let gsMem = null;
+const gsBadKey = m => /키가 맞지 않/.test(m || '');
+function gsSaved() { if (gsMem) return gsMem; try { return JSON.parse(localStorage.getItem('akeiby-gs2') || '{}') || {}; } catch (e) { return {}; } }
+function gsCfg() { const s = gsSaved(); return { url: (gsUrlOk(s.url) && s.url) || (window.GS_DEFAULT || {}).url || '', key: s.key || '' }; }
+const GS_NO_ANSWER = '연결 확인을 못 했어요. 인터넷 연결과, 이 브라우저가 회사 구글 계정에 로그인돼 있는지 확인한 뒤 다시 눌러 주세요.';
+function gsState(t, bad) { const g = gsCfg(); $('gsState').textContent = t || (g.key ? '키가 저장돼 있어요. 바꿀 때만 새 키를 넣고 저장하세요.' : '이 브라우저에서 처음 한 번만 넣으면 돼요.'); $('gsState').classList.toggle('bad', !!bad); $('gsSum').textContent = g.key ? '연결 키 (저장됨)' : '연결 키 넣기'; }
+function gsAsk(t) { $('gsBox').open = true; gsState(t, true); $('gsKey').focus(); }
+async function gsSave() {
+  const key = $('gsKey').value.trim(), typed = $('gsUrl').value.trim(), def = (window.GS_DEFAULT || {}).url || '';
+  if (!key) return gsAsk('연결 키를 붙여넣어 주세요.');
+  // 예전에 저장해 둔 주소는 이미 끊겼을 수 있어 기본 주소부터 확인. 방금 직접 바꿔 넣은 주소는 그 주소부터 확인
+  const old = typed === (gsSaved().url || ''), urls = [...new Set(old ? [def, typed] : [typed, def])].filter(gsUrlOk);
+  if (!urls.length) return gsState(typed || def ? '웹 앱 URL은 https://script.google.com/macros/s/…/exec 형태여야 해요.' : '연결 주소가 비어 있어요.', true);
+  $('gsSave').disabled = true; gsState('확인하는 중…');
+  try {
+    let url = '', bad = false, err = '';
+    for (const u of urls) {
+      let j; try { j = await gsJsonp(u, new URLSearchParams({ key, check: 1 })); } catch (e) { continue; }
+      // 예전 스크립트는 check를 몰라 슬라이드 오류를 돌려주지만, 그때도 키는 맞은 것
+      if (j && (j.ok || /슬라이드를 열 수 없어요/.test(j.error || ''))) { url = u; break; }
+      if (gsBadKey(j && j.error)) bad = true; else err = (j && j.error) || '알 수 없는 답';
+    }
+    if (!url) return bad ? gsAsk('키가 맞지 않아요') : gsState(err ? '저장하지 못했어요: ' + err : GS_NO_ANSWER, true);
+    const rec = { url: url === def ? '' : url, key };
+    gsMem = rec; let kept = true; try { localStorage.setItem('akeiby-gs2', JSON.stringify(rec)); } catch (e) { kept = false; }
+    $('gsKey').value = ''; $('gsUrl').value = rec.url; gsState(kept ? '저장했어요. 이 브라우저에서는 다시 묻지 않아요.' : '연결했어요. 다만 이 브라우저는 저장을 막아 두어서, 창을 닫으면 다시 넣어야 해요.');
+    $('lkMsg').textContent = '연결됐어요. 슬라이드 링크를 넣고 불러오기를 누르세요.';
+  } finally { $('gsSave').disabled = false; }
+}
+const gsUrlOk = u => /^https:\/\/script\.google(usercontent)?\.com\/.+\/exec/.test(u) || /^http:\/\/localhost[:/]/.test(u);
 function gsInit() {
-  const c = Object.assign({}, window.GS_DEFAULT || {}, gsCfg());
-  if ($('gsUrl')) { $('gsUrl').value = c.url || ''; $('gsKey').value = c.key || ''; }
-  const st = () => { const g = gsCfg(); $('gsState').textContent = IN_CLAUDE ? 'claude.ai에서는 Google Slides 연결로 읽어요. 이 설정은 파일로 열 때 쓰여요.' : g.url ? (window.GS_DEFAULT && g.url === window.GS_DEFAULT.url ? '기본 연결 사용 중 (설정할 필요 없어요)' : '직접 넣은 연결 사용 중') : '아직 설정 안 됨'; };
-  const sv = () => { try { localStorage.setItem('akeiby-gs2', JSON.stringify({ url: $('gsUrl').value.trim(), key: $('gsKey').value.trim() })); } catch (e) { } st(); };
-  if ($('gsUrl')) { $('gsUrl').oninput = sv; $('gsKey').oninput = sv; st(); }
+  if (!$('gsKey')) return;
+  const s = gsSaved(); $('gsUrl').value = s.url || '';
+  $('gsSave').onclick = gsSave; $('gsKey').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); gsSave(); } };
+  gsState();
+  // claude.ai에서 Google Slides 커넥터로 읽을 수 있으면 키가 필요 없음
+  cuse('mcp').catch(() => null).then(m => { if (m) $('gsState').textContent = 'claude.ai에서는 Google Slides 연결로 읽어서 키가 없어도 돼요.'; else if (!gsCfg().key) $('gsBox').open = true; });
 }
 $('fPp').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) loadDeck(f); };
 $('dropPp').onclick = () => $('fPp').click();
