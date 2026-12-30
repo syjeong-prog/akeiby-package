@@ -100,10 +100,11 @@ class Body {
   levels() {
     if (this.tube) return []; const H = this.H, f = z => this.ext(z)[0], L = [], top = H - (this.domed ? this.rt : this.rs);
     if (this.W - 2 * f(this.rb) > 1) L.push({z: this.rb, d: 2 * f(this.rb)});
-    if (!this.domed) for (let i = 1; i < this.raw.length - 1; i++) { let z = this.raw[i][1]; const [a, b, c] = [this.raw[i - 1][0], this.raw[i][0], this.raw[i + 1][0]], s = b < a && b < c ? 1 : b > a && b > c ? -1 : 0; if (z <= this.rb || z >= top) continue; if (s) { let v = s * f(z); for (let k = -30; k <= 30; k++) { const q = this.raw[i][1] + k * H / 400, w = s * f(q); if (q > this.rb && q < top && w < v - 1e-6) { v = w; z = q; } } } L.push({z, d: 2 * f(z), r: this.rad[i], p: 1}); }
+    if (!this.domed) for (let i = 1; i < this.raw.length - 1; i++) { let z = this.raw[i][1]; const [a, b, c] = [this.raw[i - 1][0], this.raw[i][0], this.raw[i + 1][0]], s = b < a && b < c ? 1 : b > a && b > c ? -1 : 0; if (z <= this.rb || z >= top) continue; if (s) { let v = s * f(z); for (let k = -30; k <= 30; k++) { const q = this.raw[i][1] + k * H / 400, w = s * f(q); if (q > this.rb && q < top && w < v - 1e-6) { v = w; z = q; } } } L.push({z, d: 2 * f(z), r: this.rad[i], p: 1, i}); }
     else for (const q of (this.sp0 || [])) if (q[0] * H > this.rb && q[0] * H < top) L.push({z: q[0] * H, d: 2 * f(q[0] * H), p: 1});
     if (this.W - 2 * f(top) > 1) L.push({z: top, d: 2 * f(top)}); return L;
   }
+  footR() { const [a, b, c] = [.06, .35, .85].map(t => { const z = t * Math.min(this.rb, this.par(this.rb)[1] * .9); return [this.ext(z)[0], z]; }), h = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]), s = Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])); return s > 1e-9 ? h(a, b) * h(b, c) * h(a, c) / 2 / s : 0; }   // 볼륨 바닥의 옆선 둥글기를 그려진 모양에서 잼
   zs(n = 70) { const H = this.H, e = Math.min(.2, 8 / H), m = Math.floor(n / 3), s = new Set(); for (let i = 0; i <= n; i++) s.add(H * i / n); for (let i = 0; i < m; i++) { s.add(H * e * (i / m) ** 2); s.add(H - H * e * (i / m) ** 2); } return [...s].sort((a, b) => a - b); }
   get ztop() { return this.H + this.ringH + this.nk.H; }
   pushR() { return Math.min(13 / 45 * this.W, this.W * this.dr * .32); }
