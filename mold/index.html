@@ -89,7 +89,7 @@ output{float:right;color:var(--ink)}
     <div id="oDr"><label for="dr">두께 (폭 대비) <output id="drO"></output></label><input id="dr" type="range" min="25" max="100"></div>
     <div id="oCr"><label for="cr">모서리 둥글기 <output id="crO"></output></label><input id="cr" type="range" min="2" max="48"></div>
     <div class="row"><div><label for="rb">바닥 둥글기</label><input id="rb" type="range" min="0" max="24"></div><div id="oRs"><label for="rs">어깨 둥글기</label><input id="rs" type="range" min="0" max="24"></div></div>
-    <div id="oLp"><div class="row"><div><label for="hole">고리 구멍 (mm)</label><input id="hole" type="number" min="1.5" max="15" step=".1"></div></div><label class="chk" for="kr"><input type="checkbox" id="kr">체인과 링도 그리기</label></div>
+    <div id="oLp"><div class="row"><div><label for="hole">고리 구멍 (mm)</label><input id="hole" placeholder="3.2" type="number" min="1.5" max="15" step=".1"></div></div><label class="chk" for="kr"><input type="checkbox" id="kr">체인과 링도 그리기</label></div>
   </section>
   <section><h3>마개</h3>
     <label for="neck">넥 규격</label><select id="neck"></select>
@@ -97,7 +97,7 @@ output{float:right;color:var(--ink)}
   </section>
   <section><h3>재질과 도면 정보</h3>
     <div class="row"><div><label for="brand">브랜드명</label><input id="brand" placeholder="비우면 품명"></div>    <div><label for="mat">재질</label><input id="mat" list="mats" placeholder="예: HDPE"><datalist id="mats"><option>PP<option>PET<option>PETG<option>HDPE<option>LDPE</datalist></div><div><label for="color">색</label><input id="color" placeholder="예: 반투명 유백"></div>
-    <div><label for="wall">살두께 (mm)</label><input id="wall" type="number" min=".5" max="4" step=".1"></div></div>
+    <div><label for="wall">살두께 (mm)</label><input id="wall" placeholder="1" type="number" min=".5" max="4" step=".1"></div></div>
   </section>
   </details>
 </aside>

@@ -32,7 +32,13 @@ function readMust(t) {
   if (/공병|빈\s*(병|용기)/.test(t)) { r.empty = true; say.push('공병으로 출시'); }
   const mt = t.match(/\b(PETG|PCTG|PET|HDPE|LDPE|PP|PE)(?![A-Za-z])/i); if (mt) { r.mat = mt[1].toUpperCase(); say.push('재질 ' + r.mat); } return {r, say};
 }
-function applyMust(set) { const {r, say} = readMust(S.must); if (set) for (const k in r) S[k] = r[k]; $('read').hidden = !say.length; $('read').textContent = '계산에 반영했어요: ' + say.join(', '); }
+/* 요청사항에서 온 값은 S.auto에 [넣은 값, 원래 값]으로 적어 두고, 그 문장이 없어지면 원래 값으로 되돌린다 */
+function applyMust(set) {
+  const {r, say} = readMust(S.must), same = (a, b) => String(a) === String(b); if (!S.auto) { const d = {low: false, empty: false, mat: (TY[S.ct].S || {}).mat || '', wall: (TY[S.ct].S || {}).wall || 1, hole: DEF.hole, fill: S.fill}; S.auto = {}; for (const k in r) if (same(S[k], r[k])) S.auto[k] = [r[k], k in d ? d[k] : '']; }
+  if (set) { const was = S.auto, now = {}; for (const k in was) if (!(k in r) && same(S[k], was[k][0])) S[k] = was[k][1]; for (const k in r) { now[k] = [r[k], k in was && same(S[k], was[k][0]) ? was[k][1] : S[k]]; S[k] = r[k]; } S.auto = now; }
+  $('read').hidden = !say.length; $('read').textContent = '계산에 반영했어요: ' + say.join(', ');
+}
+const mine = k => !!(S.touched && S.touched[k]) && S[k] !== '', touch = k => { S.touched = {...S.touched, [k]: 1}; };   // 사람이 직접 넣은 값인지
 
 /* ---- 상태 -> 계산용 spec ---- */
 function spec(neck) {
@@ -45,7 +51,9 @@ function spec(neck) {
     overcap: {enabled: S.oc, od_ratio: m.cap[0] / W, height_ratio: m.cap[1] / W}, loop: {enabled: S.loop, hole_mm: +S.hole || 3.2, keyring: S.kr}, must: linesOf(S.must), empty: !!S.empty};
 }
 const AUTO = {mist: ['18/410', '20/410', '24/410'], lotion: ['24/410', '28/410', '33/400'], cap: ['18/410', '20/410', '24/410', '28/410', '33/400', '38/400'], foam: ['40/400', '43/400'], jar: ['33/400', '38/400', '43/400', '48/400', '53/400', '58/400', '63/400', '70/400', '89/400'], tube: ['18/400', '20/400', '22/400', '24/400'], flip: ['18/410', '20/410', '24/410', '28/410'], dropper: ['18/400', '20/400'], trigger: ['28/400', '28/410']};
+const badFill = () => !(+S.fill >= 1 && +S.fill <= 5000);
 function build() {
+  if (badFill()) throw Object.assign(Error('용량'), {quiet: 1});
   let nk = S.neck; if (nk === 'auto') {   // 마개 폭에 맞는 규격 고르기. 크기가 넥에 따라 달라져서 두 번 맞춘다
     const c = AUTO[S.ct], W0 = 2 * S.m.hw * Math.max(...S.m.prof.map(p => p[1])), T = n => Geom.neckFinish(n).T; nk = c[0];
     for (let i = 0; i < 2; i++) { const g = new Geom.Model(spec(nk)), top = g.b.tube ? g.D : S.sec === 'fluted' && S.domed ? 1e9 : 2 * g.b.par(Math.max(g.b.rb, g.H - g.b.rs - .1))[0], d = S.m.stack[0][0] / W0 * g.W, ok = c.filter(n => T(n) <= top - 1 && (S.ct !== 'jar' || T(n) + 3.3 <= Math.max(top, d) + .3)); nk = (ok.length ? ok : c.slice(0, 1)).reduce((a, b) => Math.abs(T(b) + 3.3 - d) < Math.abs(T(a) + 3.3 - d) ? b : a); }
@@ -53,9 +61,9 @@ function build() {
   const sp = spec(nk); model = new Geom.Model(sp); model.neckUsed = nk; probs = [];
   if (fontsOk) { pages = Sheets.make(model, sp, S.demo ? null : photo); probs = [...new Set(pages.flatMap(p => p.prob))]; }
 }
-function calc() { clearTimeout(timer); timer = setTimeout(() => { try { build(); } catch (e) { console.error(e); model = null; } results(); if (tab) drawSheet(); }, 120); }
+function calc() { clearTimeout(timer); timer = setTimeout(() => { try { build(); } catch (e) { if (!e.quiet) console.error(e); model = pages = null; } results(); if (tab) drawSheet(); }, 120); }
 function results() {
-  const N = $('nums'), W = $('warn'); N.textContent = W.textContent = ''; const li = (t, bad) => { const e = document.createElement('li'); e.textContent = t; if (bad) e.className = 'bad'; W.append(e); }; if (!model) { li('이 값으로는 계산이 안 돼요. 방금 바꾼 값을 되돌려 주세요.', 1); return; }
+  const N = $('nums'), W = $('warn'); N.textContent = W.textContent = ''; const li = (t, bad) => { const e = document.createElement('li'); e.textContent = t; if (bad) e.className = 'bad'; W.append(e); }; if (badFill()) { li(String(S.fill).trim() ? '용량은 1ml부터 5000ml까지 넣을 수 있어요.' : '용량을 적어 주세요. 용량이 있어야 치수를 계산해요.', 1); return; } if (!model) { li('이 값으로는 계산이 안 돼요. 방금 바꾼 값을 되돌려 주세요.', 1); return; }
   const m = model, f = x => String(+x.toFixed(1)); [['본체', m.b.tube ? `Ø${f(m.D)} × ${f(m.H)}mm, 끝 폭 ${f(m.W)}mm` : m.b.dr < .999 ? `${f(m.W)} × ${f(m.D)} × ${f(m.H)}mm` : `Ø${f(m.W)} × ${f(m.H)}mm`], ['전체 높이', f(m.top) + 'mm'], ['입구까지', m.vol.toFixed(0) + 'ml'], [Sheets.NM[m.ct], f(m.ch) + 'mm'], ['넥', m.neckUsed + (S.neck === 'auto' ? ' (자동)' : '')], ...(m.oc ? [['캡', `Ø${f(m.cod)} × ${f(m.chh)}mm`]] : [])].forEach(([a, b]) => { const d = document.createElement('div'), t = document.createElement('dt'), v = document.createElement('dd'); t.textContent = a; v.textContent = b; d.append(t, v); N.append(d); });
   if (S.demo) li('사진 없이 기본 모양으로 그린 도면이에요. 점을 끌어 모양을 바꾸거나 사진을 올려 주세요.'); m.warn.forEach(w => li(w.t, w.bad)); probs.forEach(p => li(p, 1));
 }
@@ -90,7 +98,7 @@ function layout() {
   const w = $('wrap'), bw = w.clientWidth - 30, bh = w.clientHeight - 30, sheet = tab > 0; $('ov').style.display = sheet ? 'none' : ''; $('sheet').hidden = !sheet; $('addP').hidden = sheet || S.sec === 'tube' || !!boxMode; $('cancelB').hidden = sheet || !boxMode; $('tip').hidden = sheet;
   if (sheet) drawSheet(); else if (photo) { const s = Math.min(bw / photo.w, bh / photo.h) * zoom; $('ov').style.width = Math.max(50, photo.w * s) + 'px'; $('ov').style.height = Math.max(50, photo.h * s) + 'px'; overlay(); }
 }
-function drawSheet() { const c = $('sheet'), w = $('wrap'); if (!pages) return; const s = Math.min((w.clientWidth - 30) / Sheets.PW, (w.clientHeight - 30) / Sheets.PH) * zoom, q = Math.min(window.devicePixelRatio || 1, 7000 / (Sheets.PW * s)) * (zoom < 1.5 ? 1.5 : 1); c.width = Math.round(Sheets.PW * s * q); c.height = Math.round(Sheets.PH * s * q); c.style.width = Sheets.PW * s + 'px'; c.style.height = Sheets.PH * s + 'px'; Sheets.paint(c.getContext('2d'), pages[tab - 1], s * q); }
+function drawSheet() { const c = $('sheet'), w = $('wrap'); if (!pages) { c.width = c.height = 0; c.style.width = c.style.height = '0'; return; } const s = Math.min((w.clientWidth - 30) / Sheets.PW, (w.clientHeight - 30) / Sheets.PH) * zoom, q = Math.min(window.devicePixelRatio || 1, 7000 / (Sheets.PW * s)) * (zoom < 1.5 ? 1.5 : 1); c.width = Math.round(Sheets.PW * s * q); c.height = Math.round(Sheets.PH * s * q); c.style.width = Sheets.PW * s + 'px'; c.style.height = Sheets.PH * s + 'px'; Sheets.paint(c.getContext('2d'), pages[tab - 1], s * q); }
 $('tabs').onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; tab = +b.dataset.t; zoom = 1; tabsUi(); layout(); }; const tabsUi = () => document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-selected', +b.dataset.t === tab));
 $('zI').onclick = () => { zoom = Math.min(8, zoom * 1.4); layout(); }; $('zO').onclick = () => { zoom = Math.max(.5, zoom / 1.4); layout(); }; $('zF').onclick = () => { zoom = 1; layout(); };
 const ro = new ResizeObserver(() => layout()); ro.observe($('wrap'));
@@ -104,8 +112,8 @@ function form() {
   $('oFl').hidden = S.sec !== 'fluted'; $('oDr').hidden = S.sec !== 'oval' && S.sec !== 'rounded_rect'; $('oCr').hidden = S.sec !== 'rounded_rect'; $('oRs').hidden = S.sec === 'fluted' && S.domed; $('oLp').hidden = !S.loop; $('headO').textContent = S.head + '%'; $('depthO').textContent = S.depth + '%'; $('drO').textContent = S.dr + '%'; $('crO').textContent = S.cr + '%'; $('bUndo').disabled = !hist.length; if (S.w || S.h || S.maxH || S.maxC) $('dSize').open = true;
 }
 const change = () => { form(); if (!tab) overlay(); calc(); keep(); };
-let editing = null; F.forEach(k => { const e = $(k); e.addEventListener('focus', () => editing = null); e.addEventListener('input', () => { if (editing !== k) { push(); editing = k; } S[k] = e.type === 'checkbox' ? e.checked : e.type === 'range' || k === 'count' ? +e.value : e.value; if (k === 'must') applyMust(true); if ((k === 'must' || k === 'fill') && +S.fill > 0) S.name = S.name.replace(/^[\d.]+\s*ml/i, S.fill + 'ml'); if (e.type === 'checkbox') editing = null; change(); }); });
-$('sec').onclick = e => { const b = e.target.closest('button'); if (b) { push(); S.sec = b.dataset.v; change(); } };
+let editing = null; F.forEach(k => { const e = $(k); e.addEventListener('focus', () => editing = null); e.addEventListener('input', () => { if (editing !== k) { push(); editing = k; } touch(k); S[k] = e.type === 'checkbox' ? e.checked : e.type === 'range' || k === 'count' ? +e.value : e.value; if (k === 'must') applyMust(true); if ((k === 'must' || k === 'fill') && +S.fill > 0) S.name = S.name.replace(/^[\d.]+\s*ml/i, S.fill + 'ml'); if (e.type === 'checkbox') editing = null; change(); }); });
+$('sec').onclick = e => { const b = e.target.closest('button'); if (b) { push(); touch('sec'); S.sec = b.dataset.v; change(); } };
 /* 사진에서 잰 마개 조각을 종류에 맞는 부품 수로 바꾼다 */
 function parts(st, ct, W, H0) {
   const T = Geom.STACK[ct]; if (!st.length) { const h = T.reduce((a, x) => a + x[2], 0), k = H0 ? H0 / h : W; return T.map(x => [x[1] * W, x[2] * k]); } if (st.length === T.length) return st;
@@ -115,39 +123,48 @@ function parts(st, ct, W, H0) {
 function setType(t) {   // 종류만 바꾸고 사진과 용량, 요청사항은 그대로
   const was = TY[S.ct].S || {}, now = TY[t].S || {}, m = S.m; if (S.wall === (was.wall || 1)) S.wall = now.wall || 1; if (!S.mat || S.mat === (was.mat || DEF.mat)) S.mat = now.mat || DEF.mat; if (t !== S.ct) S.neck = 'auto';
   if (t === 'tube') { S.sec = 'tube'; m.prof = [[0, 1], [1, .637]]; S.loop = false; } else if (S.sec === 'tube') { S.sec = 'round'; m.prof = [[0, 1], [1, 1]]; } if (t === 'jar') S.rs = 2; else if (S.ct === 'jar') S.rs = 12;
-  m.stack = parts(m.stack, t, 2 * m.hw); S.ct = t; if (ONE.includes(t)) { S.oc = false; S.closed = null; }
+  m.stack = parts(m.stack, t, 2 * m.hw); S.ct = t; if (ONE.includes(t)) { S.oc = S.low = false; S.closed = null; }
 }
 function base(t) {   // 사진이 없을 때의 기본 모양
-  const T = TY[t], keepV = {brand: S.brand, must: S.must === DEF.must ? '' : S.must}; S = clone(DEF); if (t === 'mist') { if (keepV.must) S.must = keepV.must; S.brand = keepV.brand; return; }
-  const st = Geom.STACK[t], h = st.reduce((a, x) => a + x[2], 0), W = Math.min(430, 780 / (T.hr + h)); Object.assign(S, {...keepV, name: `${T.f}ml ${T.n}`, ct: t, fill: T.f, w: '', h: '', maxC: '', low: false, empty: false, sec: 'round', loop: false, oc: false, color: ''}, T.S || {}); S.m = {cx: 450, bottom: 900, top: 900 - W * T.hr, hw: W / 2, prof: [[0, 1], [1, T.top || 1]], stack: st.map(x => [x[1] * W, x[2] * W]), cap: [W * .7, W * .7]};
+  const T = TY[t], one = ONE.includes(t), was = S.auto || {}, had = {touched: S.touched || {}}; for (const k of [...F, 'sec']) if (mine(k) && k !== 'neck' && !(k === 'sec' && (S.sec === 'tube' || t === 'tube')) && !(one && (k === 'oc' || k === 'low')) && !(t === 'tube' && k === 'loop')) had[k] = k in was && String(S[k]) === String(was[k][0]) ? was[k][1] : S[k];   // 직접 넣은 값은 그대로 둔다
+  const keepV = {brand: S.brand, must: S.must === DEF.must ? '' : S.must}, sizes = {}; S = clone(DEF); if (t === 'mist') { if (keepV.must) S.must = keepV.must; if (had.fill && !had.w && !had.h) Object.assign(sizes, {w: '', h: ''}); Object.assign(S, sizes, had, {brand: keepV.brand}); if (had.fill && !had.name) S.name = S.name.replace(/^[\d.]+\s*ml/i, S.fill + 'ml'); return; }
+  const st = Geom.STACK[t], h = st.reduce((a, x) => a + x[2], 0), W = Math.min(430, 780 / (T.hr + h)); Object.assign(S, {...keepV, name: `${T.f}ml ${T.n}`, ct: t, fill: T.f, w: '', h: '', maxC: '', low: false, empty: false, sec: 'round', loop: false, oc: false, color: ''}, T.S || {}, had); if (!had.name) S.name = `${S.fill}ml ${T.n}`; S.m = {cx: 450, bottom: 900, top: 900 - W * T.hr, hw: W / 2, prof: [[0, 1], [1, T.top || 1]], stack: st.map(x => [x[1] * W, x[2] * W]), cap: [W * .7, W * .7]};
 }
 $('types').onclick = async e => {
   const b = e.target.closest('button'); if (!b || (b.dataset.v === S.ct && S.picked)) return; const t = b.dataset.v; push(); if (ctl) ctl.abort();
   if (S.demo) { base(t); S.demo = true; } else { const turn = t === 'tube' && !S.rot; setType(t); if (turn) { await rotate(2); msg('튜브는 캡이 위로 가게 돌려서 맞춰요. 도면 첫 장에는 원래 방향으로 들어가요.'); } else if (det) use(det); }
-  S.picked = true; tab = 0; tabsUi(); applyMust(false); layout(); change();
+  S.picked = true; tab = 0; tabsUi(); applyMust(S.demo); layout(); change();
 };
 function reqs() {
   const L = [...(TY[S.ct].req || []), ...REQ], has = linesOf(S.must), b = $('reqs'), key = L.join() + '|' + has.join(); if (b.dataset.k === key) return; b.dataset.k = key; const foc = b.contains(document.activeElement) && document.activeElement.textContent; b.textContent = '';
-  L.forEach(t => { const e = document.createElement('button'), on = has.includes(t); e.textContent = t; e.setAttribute('aria-pressed', on); e.onclick = () => { push(); const l = linesOf(S.must); S.must = (on ? l.filter(x => x !== t) : [...l, t]).join('\n'); if (on && /^전체 높이/.test(t)) S.maxH = ''; applyMust(true); change(); }; b.append(e); if (foc === t) e.focus(); });
+  L.forEach(t => { const e = document.createElement('button'), on = has.includes(t); e.textContent = t; e.setAttribute('aria-pressed', on); e.onclick = () => { push(); const l = linesOf(S.must); S.must = (on ? l.filter(x => x !== t) : [...l, t]).join('\n'); applyMust(true); change(); }; b.append(e); if (foc === t) e.focus(); });
 }
 
 /* ---- 저장 / 되돌리기 ---- */
 const snap = () => JSON.stringify(S); function push() { const s = snap(); if (hist[hist.length - 1] !== s) hist.push(s); if (hist.length > 60) hist.shift(); $('bUndo').disabled = false; }
 $('bUndo').onclick = () => { const s = hist.pop(); if (!s) return; const d = S.demo; const o = JSON.parse(s); if (!d && o.rot !== S.rot) { toast('사진을 돌리기 전으로는 되돌릴 수 없어요'); hist = []; form(); return; } S = o; S.demo = d; if (document.activeElement) document.activeElement.blur(); applyMust(false); change(); };
-function keep() { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify({S, photo: S.demo || !photo ? null : photo.url})); } catch (e) { try { localStorage.setItem(KEY, JSON.stringify({S, photo: null})); } catch (e2) { } } }, 500); }
+let full = false; function store() {
+  clearTimeout(saveT); saveT = 0; const url = S.demo || !photo ? null : photo.url; try { localStorage.setItem(KEY, JSON.stringify({S, photo: url})); full = false; }
+  catch (e) { try { localStorage.setItem(KEY, JSON.stringify({S, photo: null})); } catch (e2) { } if (url && !full) { full = true; toast('브라우저 저장 공간이 부족해 사진은 자동 저장되지 않아요. 저장 버튼으로 파일을 받아 두세요'); } }
+}
+function keep() { clearTimeout(saveT); saveT = setTimeout(store, 500); }
+addEventListener('pagehide', () => { if (saveT) store(); });
 const safe = t => t.replace(/[^\p{L}\p{N} ._-]/gu, '').trim().replace(/\s+/g, '_') || '용기';
 async function out(name, blob) {
   if (dl) { try { await dl.save({filename: name, data: blob}); toast('저장했어요'); } catch (e) { const c = e && e.code; toast(c === 'declined' ? '저장을 취소했어요' : c === 'rate_limited' ? '잠시 뒤에 다시 눌러 주세요' : c === 'host_unavailable' ? '이 앱에서는 저장이 안 돼요. 컴퓨터 브라우저에서 열어 주세요' : '저장하지 못했어요. 다시 눌러 주세요'); } return; }
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 20000); toast('내려받기 폴더에 저장했어요');
 }
-const ready = () => { clearTimeout(timer); try { build(); } catch (e) { model = null; } results(); if (!model || !pages) { toast(fontsOk ? '계산이 안 되는 값이 있어요. 아래 안내를 확인해 주세요' : '글꼴을 불러오는 중이에요. 잠시 뒤 다시 눌러 주세요'); return false; } return true; };
+const ready = () => { clearTimeout(timer); try { build(); } catch (e) { model = pages = null; } results(); if (!model || !pages) { toast(badFill() ? '용량을 확인해 주세요' : fontsOk ? '계산이 안 되는 값이 있어요. 아래 안내를 확인해 주세요' : '글꼴을 불러오는 중이에요. 잠시 뒤 다시 눌러 주세요'); return false; } return true; };
 const pdfOut = async tiled => { if (!ready()) return; const n = safe(S.name) + '_도면' + (tiled ? '.ai' : '.pdf'); await out(n, await Sheets.pdf(pages, S.demo ? null : photo, tiled, S.name + ' 도면')); if (model.warn.some(w => w.bad)) toast('저장했어요. 빨간 안내를 해결한 뒤 보내는 게 좋아요'); };
 $('bPdf').onclick = () => pdfOut(false); $('bAi').onclick = () => pdfOut(true);
 $('bPng').onclick = async () => { if (!ready()) return; const n = tab || 1, c = document.createElement('canvas'), s = 8; c.width = Sheets.PW * s; c.height = Sheets.PH * s; Sheets.paint(c.getContext('2d'), pages[n - 1], s); out(`${safe(S.name)}_도면${n}.png`, await new Promise(r => c.toBlob(r, 'image/png'))); };
 $('bSave').onclick = () => out(safe(S.name) + '_작업.json', new Blob([JSON.stringify({kind: 'bottle-drawing', S, photo: S.demo || !photo ? null : photo.url})], {type: 'application/json'}));
 $('bOpen').onclick = () => $('fOpen').click(); $('fOpen').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const o = JSON.parse(await f.text()); if (o.kind !== 'bottle-drawing') throw 0; await load(o); toast('작업을 불러왔어요'); } catch (x) { toast('이 작업기에서 저장한 파일이 아니에요'); } };
 $('bNew').onclick = () => $('dlg').showModal(); $('dNo').onclick = () => $('dlg').close(); $('dYes').onclick = async () => { $('dlg').close(); if (ctl) ctl.abort(); hist = []; S = clone(DEF); det = null; boxMode = null; msg(''); await demo(); applyMust(false); tab = 0; tabsUi(); layout(); change(); };
-async function load(o) { const s = Object.assign(clone(DEF), o.S || {}); if (!s.m || !Array.isArray(s.m.prof) || !Array.isArray(s.m.stack) || !NAMES[s.ct]) throw 0; S = s; if (o.photo && /^data:image\//.test(o.photo)) { S.demo = false; await setPhoto(o.photo); } else { await demo(); } applyMust(false); layout(); change(); }
+async function load(o) { const s = Object.assign(clone(DEF), o.S || {}); if (!s.m || !Array.isArray(s.m.prof) || !Array.isArray(s.m.stack) || !NAMES[s.ct]) throw 0; S = s; if (o.photo && /^data:image\//.test(o.photo)) { S.demo = false; await setPhoto(o.photo); } else {
+    if (S.demo === false) { const m = S.m, tall = m.bottom - m.top + m.stack.reduce((a, x) => a + x[1], 0), k = Math.min(780 / tall, 700 / (2 * m.hw * Math.max(...m.prof.map(p => p[1])))); S.m = {...m, cx: 450, bottom: 900, top: 900 - (m.bottom - m.top) * k, hw: m.hw * k, stack: m.stack.map(x => [x[0] * k, x[1] * k]), cap: m.cap.map(v => v * k)}; S.closed = null; S.rot = 0; }   // 사진이 빠진 작업: 모양만 빈 바탕에 맞춘다
+    await demo();
+  } applyMust(false); layout(); change(); }
 
 /* ---- 사진 ---- */
 const img = src => new Promise((r, j) => { const i = new Image(); i.onload = () => r(i); i.onerror = j; i.src = src; });
@@ -162,7 +179,7 @@ addEventListener('paste', e => { const f = [...e.clipboardData.files].find(f => 
 const msg = t => { $('scanMsg').textContent = t; };
 async function take(f) {
   const u = URL.createObjectURL(f), was = S.demo, keepT = S.picked; try { await setPhoto(u, S.ct === 'tube' && keepT ? 2 : 0); } catch (e) { return toast('이 사진은 열 수 없어요. JPG나 PNG로 바꿔 주세요'); } finally { URL.revokeObjectURL(u); } if (ctl) ctl.abort();
-  hist = []; if (was) { const plain = S.sec === 'fluted' && S.ct === 'mist'; Object.assign(S, {name: '', ...Object.fromEntries(['w', 'h', 'maxC'].map(k => [k, S[k] === DEF[k] ? '' : S[k]])), must: S.must === DEF.must ? '' : S.must, low: false, empty: false, loop: false, oc: false, sec: plain ? 'round' : S.sec, color: '', mat: S.ct === 'mist' ? '' : S.mat}); }
+  hist = []; if (was) { const plain = S.sec === 'fluted' && S.ct === 'mist' && !mine('sec'), blank = {name: '', ...Object.fromEntries(['w', 'h', 'maxC'].map(k => [k, S[k] === DEF[k] ? '' : S[k]])), must: S.must === DEF.must ? '' : S.must, low: false, empty: false, loop: false, oc: false, sec: plain ? 'round' : S.sec, color: '', mat: S.ct === 'mist' ? '' : S.mat}; for (const k in blank) if (k === 'must' || !mine(k)) S[k] = blank[k]; }
   S.demo = false; S.rot = S.ct === 'tube' && keepT ? 2 : 0; S.closed = null; tab = 0; zoom = 1; tabsUi(); find();
   if (!S.name || /^[\d.]+ml 용기$/.test(S.name)) S.name = `${S.fill}ml ${keepT ? TY[S.ct].n : '용기'}`; applyMust(true); layout(); change(); if (sample) scan();
 }
@@ -211,7 +228,7 @@ Reply with only JSON: {"left":x,"right":x,"bottom":y,"shoulder":y,"widths":[[t,w
 left/right: outermost edges of the body at its widest. bottom: y where the straight side walls end at the base (if perspective makes the front of the base bulge downward, use the side edge plus its corner, not the lowest front point). shoulder: y of the top of the body, just below the neck or closure. widths: body width w at height fraction t (0=bottom, 1=shoulder); 2 points if the sides are straight, up to 6 for curved sides; ignore corner rounding. parts: from bottom to top, width and height of: ${partsT}. Exactly ${NAMES[ct].length} entries. cap: width and height of the separate outer cap if one is visible in the crop, else null.`, {images: [await gridShot(...c, false), await gridShot(...c, true)], signal: my.signal});
     if (my.signal.aborted) return; const l = +b.left, r = +b.right, bo = +b.bottom, sh = +b.shoulder; if (![l, r, bo, sh].every(isFinite) || r - l < 10 || bo - sh < 10) throw {code: 'invalid_json'}; if (JSON.stringify(S.m) !== before && !confirmMoved()) return;
     push(); endBox(); if (ct !== S.ct) setType(ct); let pr = (b.widths || []).map(p => [num(p[0], 0, 1, 0), num(p[1], 5, W, r - l)]).sort((p, q) => p[0] - q[0]).filter((p, i, A) => !i || p[0] - A[i - 1][0] > .03); if (pr.length < 2) pr = [[0, r - l], [1, r - l]]; pr[0][0] = 0; pr[pr.length - 1][0] = 1; const hw = pr[0][1] / 2;
-    if (ct === 'tube') pr = [[0, 2 * hw], [1, 2 * hw * .637]]; Object.assign(S, {ct, sec: ct === 'tube' ? 'tube' : ['round', 'fluted', 'oval', 'rounded_rect'].includes(a.section) ? a.section : 'round', count: Math.round(num(a.count, 5, 40, 10)), depth: num(a.flute_depth_pct, 1, 12, 5), domed: !!a.domed, dr: Math.round(num(a.thickness_pct, 25, 100, 60)), cr: Math.round(num(a.corner_pct, 2, 48, 12)), oc: !ONE.includes(ct) && !!a.outer_cap, loop: !!a.loop, color: S.color || String(a.color || '').slice(0, 24)}); if (a.name && /^[\d.]+ml 용기$/.test(S.name)) S.name = `${S.fill}ml ${String(a.name).slice(0, 26)}`;
+    if (ct === 'tube') pr = [[0, 2 * hw], [1, 2 * hw * .637]]; Object.assign(S, {ct, sec: ct === 'tube' ? 'tube' : mine('sec') && S.sec !== 'tube' ? S.sec : ['round', 'fluted', 'oval', 'rounded_rect'].includes(a.section) ? a.section : 'round', count: Math.round(num(a.count, 5, 40, 10)), depth: num(a.flute_depth_pct, 1, 12, 5), domed: !!a.domed, dr: Math.round(num(a.thickness_pct, 25, 100, 60)), cr: Math.round(num(a.corner_pct, 2, 48, 12)), oc: !ONE.includes(ct) && (mine('oc') ? S.oc : !!a.outer_cap), loop: mine('loop') ? S.loop : !!a.loop, color: S.color || String(a.color || '').slice(0, 24)}); if (a.name && /^[\d.]+ml 용기$/.test(S.name)) S.name = `${S.fill}ml ${String(a.name).slice(0, 26)}`;
     const st = (b.parts || []).slice(0, 3).map(p => [num(p[0], 6, W, 40), num(p[1], 4, H, 20)]), d = 2 * hw; S.m = {cx: (l + r) / 2, bottom: bo, top: sh, hw, prof: pr.map(p => [p[0], p[1] / 2 / hw]), stack: st.length === NAMES[ct].length ? st : Geom.STACK[ct].map(x => [x[1] * d, x[2] * d]), cap: [d * .68, d * .62]}; if (Array.isArray(b.cap)) S.m.cap = [num(b.cap[0], 6, W, d * .68), num(b.cap[1], 6, H, d * .62)]; else S.m.cap[1] = S.m.stack.reduce((q, x) => q + x[1], 0) * 1.05;
     if (document.activeElement) document.activeElement.blur(); change(); msg(a.supported === false ? '이 모양은 정확히 그릴 수 없어요. ' + String(a.why || '').slice(0, 80) : '다 읽었어요. 선이 사진과 어긋난 곳만 끌어서 맞춰 주세요.');
   } catch (e) { if (my.signal.aborted || (e && e.code === 'cancelled')) msg('멈췄어요. 점을 직접 끌어 맞춰도 돼요.'); else { const c = e && e.code; if (['not_granted', 'sampling_disabled', 'images_unavailable', 'not_declared', 'capability_disabled'].includes(c)) { sample = null; $('bScan').hidden = true; msg('Claude 없이 쓰고 있어요. 점을 끌어 용기에 맞춰 주세요.'); } else msg(c === 'rate_limited' ? '지금은 Claude를 쓸 수 없어요. 점을 직접 끌어 맞추거나 나중에 다시 눌러 주세요.' : 'Claude가 읽지 못했어요. 점을 직접 끌어 맞추거나 다시 눌러 주세요.'); if (!c) console.error(e); } }
@@ -229,7 +246,7 @@ async function fonts() {
 }
 const tip = () => { $('tip').firstChild.textContent = boxMode ? '사진 위에서 대각선으로 끌면 네모가 그려져요.' : '점을 끌어 용기 윤곽에 맞춰 주세요. 빨강은 본체, 파랑은 마개, 초록은 캡이에요.'; }; tip();
 (async () => {
-  let o = null; try { o = JSON.parse(localStorage.getItem(KEY)); } catch (e) { } try { if (o && o.S && o.photo) await load(o); else await demo(); } catch (e) { S = clone(DEF); await demo(); }
+  let o = null; try { o = JSON.parse(localStorage.getItem(KEY)); } catch (e) { } try { if (o && o.S) await load(o); else await demo(); } catch (e) { S = clone(DEF); await demo(); }
   tabsUi(); applyMust(false); layout(); change(); fonts().then(calc).catch(e => { console.error(e); toast('글꼴을 불러오지 못했어요. 새로고침해 주세요'); });
   if (CLA && CLA.use) { CLA.use('downloads').then(d => { dl = d; }).catch(() => { }); CLA.use('sample').then(async s => { if (!s) return; const l = await s.limits().catch(() => null); if (l && l.images) { sample = s; $('bScan').hidden = false; } }).catch(() => { }); }
 })();
