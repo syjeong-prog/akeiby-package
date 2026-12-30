@@ -69,7 +69,7 @@ aside.r{border-right:0;border-left:1px solid var(--line)}
 .step h2{font-size:14px;margin:6px 0 10px;display:flex;align-items:center;gap:8px}
 .step h2 b{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--navy);color:#fff;font-size:12px}
 label{display:block;font-size:12px;color:var(--mute);margin:8px 0 3px}
-input[type=text],input[type=number],select,textarea{width:100%;background:var(--field);border:1px solid var(--line);border-radius:7px;padding:8px 9px;font-size:14px}
+input[type=text],input[type=password],input[type=number],select,textarea{width:100%;background:var(--field);border:1px solid var(--line);border-radius:7px;padding:8px 9px;font-size:14px}
 textarea{resize:vertical;min-height:70px;line-height:1.45}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;background:var(--navy);color:#fff;border:0;border-radius:8px;padding:9px 13px;font-weight:700;min-height:40px}
 .btn.alt{background:var(--field);color:var(--ink);border:1px solid var(--line)}
@@ -182,8 +182,8 @@ aside.r{background:var(--panel);margin:12px 12px 12px 0;border-radius:18px;box-s
 .step{background:var(--panel);border:0;border-radius:var(--r);box-shadow:var(--sh);padding:14px 16px 16px;margin-bottom:12px}
 .step h2{font-size:14.5px;margin:2px 0 12px;font-weight:800}
 .step h2 b{width:24px;height:24px;border-radius:8px;background:var(--brand);font-size:12px}
-input[type=text],input[type=number],select,textarea{border-radius:10px;border-color:var(--line);background:var(--field);transition:border-color .12s,box-shadow .12s}
-input[type=text]:focus,input[type=number]:focus,select:focus,textarea:focus{outline:0;border-color:var(--brand);box-shadow:0 0 0 3px color-mix(in srgb,var(--brand) 18%,transparent);background:var(--panel)}
+input[type=text],input[type=password],input[type=number],select,textarea{border-radius:10px;border-color:var(--line);background:var(--field);transition:border-color .12s,box-shadow .12s}
+input[type=text]:focus,input[type=password]:focus,input[type=number]:focus,select:focus,textarea:focus{outline:0;border-color:var(--brand);box-shadow:0 0 0 3px color-mix(in srgb,var(--brand) 18%,transparent);background:var(--panel)}
 .btn{border-radius:10px;background:var(--brand);box-shadow:var(--sh)}
 .btn.alt{box-shadow:none}
 .autoRow{display:flex;align-items:center;justify-content:space-between;gap:6px}.autoRow .chk{min-width:0}
@@ -250,10 +250,13 @@ input[type=text]:focus,input[type=number]:focus,select:focus,textarea:focus{outl
         <button class="btn" id="bLink">불러오기</button>
       </div>
       <div id="lkMsg" class="note">번호를 비우면 링크에 열려 있던 슬라이드를 불러와요.</div>
-      <details id="gsBox"><summary class="note" style="cursor:pointer">연결 설정 (기본으로 연결돼 있어요 · 건드리지 않아도 돼요)</summary>
-        <label for="gsUrl">웹 앱 URL</label><input type="text" id="gsUrl" placeholder="https://script.google.com/macros/s/…/exec">
-        <label for="gsKey">연결 키</label><input type="text" id="gsKey">
-        <div id="gsState" class="note"></div>
+      <details id="gsBox"><summary class="note" style="cursor:pointer" id="gsSum">연결 키 넣기</summary>
+        <label for="gsKey">연결 키</label>
+        <div class="row"><input type="password" id="gsKey" autocomplete="off" spellcheck="false" placeholder="받은 키를 붙여넣기" style="flex:1 1 140px;min-width:0"><button class="btn" id="gsSave" type="button" style="flex:0 0 auto">저장</button></div>
+        <div id="gsState" class="note" role="status"></div>
+        <details><summary class="note" style="cursor:pointer">연결 주소 바꾸기 (보통은 비워 두세요)</summary>
+          <label for="gsUrl">웹 앱 URL</label><input type="text" id="gsUrl" placeholder="비우면 기본 주소를 써요">
+        </details>
       </details>
       <p class="note" style="margin-top:12px">또는 파일로</p>
     </div>
@@ -325,7 +328,7 @@ input[type=text]:focus,input[type=number]:focus,select:focus,textarea:focus{outl
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@pdf-lib/fontkit@1.1.1/dist/fontkit.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-<script>window.GS_DEFAULT={url:'https://script.google.com/macros/s/AKfycbwJr_vbZd_kyqeQqiAzgaix_KDPddivFvPlG6Pm4iaGV7JXM5ccdjIeZHzHHTl0s-ne/exec',key:'RnEEL3OTN7ymPFXnYU_dQN4E'};</script>
+<script>window.GS_DEFAULT={url:'https://script.google.com/macros/s/AKfycbwJr_vbZd_kyqeQqiAzgaix_KDPddivFvPlG6Pm4iaGV7JXM5ccdjIeZHzHHTl0s-ne/exec'};</script>
 <script>const PDFJS_WORKER='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';</script>
 /*INLINE*/
 </body>
