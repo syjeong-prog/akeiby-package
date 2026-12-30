@@ -19,24 +19,60 @@ const toast = t => { const e = $('toast'); e.textContent = t; e.classList.add('o
 const nameFor = i => (NAMES[S.ct] || NAMES.mist)[i] || '부품 ' + (i + 1);
 const linesOf = t => t.split('\n').map(s => s.trim()).filter(Boolean);
 
-/* ---- 필수사항 문장에서 숫자 조건 읽기 ---- */
-function readMust(t) {
-  const r = {}, say = []; let last = 0;
-  for (const x of t.matchAll(/(\d+(?:\.\d+)?)\s*(ml|cc|밀리리터|미리|리터|l(?![a-z])|mm|cm|밀리|센치|센티)/gi)) {
-    const ctx = t.slice(last, x.index).split('\n').pop(), after = t.slice(x.index + x[0].length, x.index + x[0].length + 6), u = x[2].toLowerCase(), v = +x[1]; last = x.index + x[0].length; if (/토출|분사량|~\s*$/.test(ctx) || /^\s*~/.test(after)) continue;
-    if (/^(ml|cc|밀리리터|미리)$/.test(u) && !(u === '미리' && /높이|폭|지름|길이/.test(ctx))) { r.fill = v; say.push(`용량 ${v}ml`); continue; } if (u === '리터' || u === 'l') { r.fill = v * 1000; say.push(`용량 ${v * 1000}ml`); continue; }
-    const q = /^(cm|센치|센티)$/.test(u) ? v * 10 : v;
-    if (/전체|전고|총\s*(높이|길이)/.test(ctx)) { r.maxH = q; say.push(`전체 높이 ${q}mm 이하`); } else if (/(스프레이|펌프|마개|캡|뚜껑|스포이드|버튼|헤드)/.test(ctx) && /높이|길이|낮/.test(ctx + after)) { r.maxC = q; say.push(`마개 높이 ${q}mm 이하`); } else if (/구멍/.test(ctx)) { r.hole = q; say.push(`고리 구멍 ${q}mm`); } else if (/두께/.test(ctx)) { if (q <= 4) { r.wall = q; say.push(`살두께 ${q}mm`); } } else if (/라벨|로고|글자|인쇄/.test(ctx)) continue; else if (/폭|너비|지름|직경|외경/.test(ctx)) { r.w = q; say.push(`본체 폭 ${q}mm`); } else if (/높이|키/.test(ctx)) { r.h = q; say.push(`본체 높이 ${q}mm`); }
+/* ---- 요청사항 문장에서 숫자 조건 읽기 ----
+   부품 이름이 붙은 값은 그 부품 것으로만 읽는다. 확실하지 않은 것은 계산에 넣지 않고 no에 모아 화면에 알린다 */
+const PART = [['over', '오버캡|겉캡|캡|뚜껑'], ['clos', '스프레이|미스트|펌프|마개|스포이드|스포이트|분무기|트리거'], ['bit', '버튼|헤드|칼라|노즐|벌브|슬리브|토출구|손잡이|속마개|속뚜껑'], ['loop', '고리|키링|체인|(?<![가-힣])링'], ['neck', '입구|넥|(?<![가-힣])목(?![가-힣]*표)'], ['bot', '바닥|밑면|밑부분'], ['etc', '라벨|로고|글자|인쇄|스티커|단상자|상자|박스'], ['body', '본체|용기|몸통|바디|공병|병(?![가-힣]*뚜껑)|전체|전고|제품|총']];
+const partRe = new RegExp(PART.map(p => `(${p[1]})`).join('|'), 'g'), kindOf = m => PART[m.slice(1).findIndex(x => x !== undefined)][0];
+const partsIn = t => [...t.matchAll(partRe)].map(m => ({k: kindOf(m), t: m[0], i: m.index}));
+const FILL = /(캡|뚜껑|마개|펌프|스프레이)(을|를|까지)?\s*(포함(해서|하여|한|해)?|닫은|닫고)|(거품\s*)?(캡|펌프|스프레이|미스트|분무기|스포이드|크림|튜브)\s*(용기|병)|살두께|두께|외경|직경|지름|너비|폭|전고|높이|길이|본체|용기|몸통|바디|제품|전체|공병|병|총|크기|사이즈|치수|내용량|용량|충전량|충전|최대한|최대|최소|가능한|반드시|약|대략|정도|살|벽|옆면/g;
+const bare = t => !t.replace(FILL, ' ').replace(/(^|\s)(으로|은|는|이|가|의|을|를|도|한)(?=\s|$)/g, ' ').replace(/[\s:=()\[\].,Øøφ-]/g, '');   // 아는 말만 있으면 참
+const NOT = /아님|아니|아닌|말고|제외|금지|불가|안\s*(됨|돼|되|함|해|하)|빼고/;
+function readMust(src) {
+  const r = {}, said = {}, no = [], set = (k, v, t) => { r[k] = v; said[k] = t; }, one = ONE.includes(S.ct), mats = [];
+  for (const raw of src.normalize('NFKC').split('\n')) {
+    const line = raw.replace(/^\s*(\d+[.)]\s+|[-*•·]\s*)/, '').trim(); let part = '', miss = false; if (!line) continue;
+    for (const c of line.split(/,(?!\d{3}(?!\d))|[;/·]|\s그리고\s|\s및\s/)) {
+      const P = partsIn(c); let last = 0, held = part;
+      for (const x of c.matchAll(/(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*(ml|cc|밀리리터|미리리터|미리|리터|l(?![a-z])|mm|cm|밀리|센치미터|센티미터|센치|센티)?/gi)) {
+        const ctx = c.slice(last, x.index), rest = c.slice(x.index + x[0].length), after = rest.split(/\d/)[0], v0 = +x[1].replace(/,/g, ''), u = (x[2] || '').toLowerCase(), own = partsIn(ctx).pop(), size = /폭|너비|지름|직경|외경|높이|길이|두께|구멍|Ø|φ/i.test(ctx); last = x.index + x[0].length;
+        if (!u) { if (size || /용량/.test(ctx) || /^\s*(~|x|×|파이|인치)/i.test(after)) miss = true; if (own) part = own.k; continue; }
+        const range = /~\s*$/.test(ctx) || /^\s*(~|x|×)/i.test(after) || /[x×]\s*$/i.test(ctx), over = /이상|초과|넘(?!지)|보다\s*(크|높|길)/.test(after), neg = NOT.test(after), next = after.match(/^\s*(?:짜리|의|인)?\s*/)[0].length, nx = own ? null : partsIn(after).find(p => p.i === next), k = own ? own.k : nx ? nx.k : part; if (own || nx) part = k; let ok = false;
+        const liter = /^(ml|cc|밀리리터|미리리터|리터|l)$/.test(u) || (u === '미리' && !size);
+        if (range || neg) ok = false;
+        else if (liter) { const v = u === '리터' || u === 'l' ? v0 * 1000 : v0; if (bare(ctx) && (!own || k === 'body') && !/^\s*(리필|샘플|씩)/.test(after) && v >= 1 && v <= 5000) { set('fill', v, `용량 ${v}ml`); ok = true; } }
+        else {
+          const q = +(/^(cm|센)/.test(u) ? v0 * 10 : v0).toFixed(3), tall = /높이|길이|전고/.test(ctx), wide = /폭|너비|지름|직경|외경/.test(ctx), strict = /미만|초과/.test(after), body = (!k || k === 'body') && bare(ctx);
+          if (k === 'loop' || !k) { if (/구멍/.test(ctx) && bare(ctx.replace(/구멍|고리|키링/g, ' ')) && q >= 1.5 && q <= 15 && !over) { set('hole', q, `고리 구멍 ${q}mm`); ok = true; } }
+          if (!ok && body && /두께/.test(ctx)) { if (q >= .5 && q <= 4) { set('wall', q, `살두께 ${q}mm`); ok = true; } }
+          else if (!ok && body && wide && !tall) { if (q >= 10 && !strict) { set('w', q, `본체 폭 ${q}mm`); ok = true; } }
+          else if (!ok && body && tall && !wide) { if (/전체|전고|총/.test(ctx)) { if (q >= 10 && !over) { set('maxH', q, `전체 높이 ${q}mm 이하`); ok = true; } } else if (q >= 10 && !strict) { set('h', q, `본체 높이 ${q}mm`); ok = true; } }
+          else if (!ok && (k === 'clos' || (one && k === 'over')) && !wide && !/두께|구멍/.test(ctx) && /높이|길이|낮|짧/.test(ctx + after) && !over && q >= 5 && bare(ctx.replace(new RegExp(PART[0][1] + '|' + PART[1][1] + '|낮게|낮은|짧게|짧은', 'g'), ' '))) { set('maxC', q, `마개 높이 ${q}mm 이하`); ok = true; }
+        }
+        if (!ok) miss = true;
+      }
+      for (const m of c.matchAll(/(?<![A-Za-z])(PETG|PCTG|PET|HDPE|LDPE|PP|PE)(?![A-Za-z])/gi)) {   // 재질은 바로 붙은 부품 이름이 먼저
+        const a = c.slice(0, m.index), b = c.slice(m.index + m[0].length), near = P.filter(p => p.i < m.index && /^\s*(은|는|이|가|의|도)?\s*(재질|소재)?(은|는|이|가|도)?\s*[:=(]?\s*$/.test(c.slice(p.i + p.t.length, m.index))).pop(), foll = P.find(p => p.i >= m.index + m[0].length && /^\s*(재질|소재)?(의|로 된|으로 된)?\s*$/.test(b.slice(0, p.i - m.index - m[0].length))), any = near || foll || P.filter(p => p.i < m.index).pop() || P.find(p => p.i > m.index), k = any ? any.k : held;
+        if ((k && k !== 'body') || NOT.test(b.split(/PETG|PCTG|PET|HDPE|LDPE|PP|PE/i)[0])) miss = true; else mats.push([m[1].toUpperCase(), line]);
+      }
+      if (P.length) part = P[P.length - 1].k;
+      if (/공병|빈\s*(병|용기)/.test(c)) { if (/(공병|빈\s*(병|용기)).*(아님|아니|아닌|않|안\s*(함|해|하|됨|돼|되)|말고|제외|없|불가|금지|[xX]\s*$)/.test(line)) set('empty', false, '공병 아님'); else if (r.empty !== false) set('empty', true, '공병으로 출시'); }
+      if (!one && /(스프레이|펌프|마개|분무기|스포이드)[^\d]*(낮|짧)(?!지|추지)/.test(c)) r.low = true;
+    }
+    if (miss) no.push(line);
   }
-  if (/(스프레이|펌프|마개|캡|뚜껑)[^\n]*(낮|짧)/.test(t) && !r.maxC) { r.low = true; say.push('마개를 최대한 낮게'); }
-  if (/공병|빈\s*(병|용기)/.test(t)) { r.empty = true; say.push('공병으로 출시'); }
-  const mt = t.match(/\b(PETG|PCTG|PET|HDPE|LDPE|PP|PE)(?![A-Za-z])/i); if (mt) { r.mat = mt[1].toUpperCase(); say.push('재질 ' + r.mat); } return {r, say};
+  const kinds = [...new Set(mats.map(m => m[0]))]; if (kinds.length === 1) set('mat', kinds[0], '재질 ' + kinds[0]); else mats.forEach(m => { if (!no.includes(m[1])) no.push(m[1]); });
+  if (r.low) { if (r.maxC) delete r.low; else said.low = '마개를 최대한 낮게'; } return {r, said, no};
 }
-/* 요청사항에서 온 값은 S.auto에 [넣은 값, 원래 값]으로 적어 두고, 그 문장이 없어지면 원래 값으로 되돌린다 */
+/* 요청사항에서 온 값은 S.auto에 [넣은 값, 원래 값]으로 적어 두고, 그 문장이 없어지면 원래 값으로 되돌린다. 그 뒤에 칸에서 고친 값은 건드리지 않는다 */
+const same = (a, b) => String(a) === String(b);
 function applyMust(set) {
-  const {r, say} = readMust(S.must), same = (a, b) => String(a) === String(b); if (!S.auto) { const d = {low: false, empty: false, mat: (TY[S.ct].S || {}).mat || '', wall: (TY[S.ct].S || {}).wall || 1, hole: DEF.hole, fill: S.fill}; S.auto = {}; for (const k in r) if (same(S[k], r[k])) S.auto[k] = [r[k], k in d ? d[k] : '']; }
-  if (set) { const was = S.auto, now = {}; for (const k in was) if (!(k in r) && same(S[k], was[k][0])) S[k] = was[k][1]; for (const k in r) { now[k] = [r[k], k in was && same(S[k], was[k][0]) ? was[k][1] : S[k]]; S[k] = r[k]; } S.auto = now; }
-  $('read').hidden = !say.length; $('read').textContent = '계산에 반영했어요: ' + say.join(', ');
+  const {r, said, no} = readMust(S.must); if (!S.auto) { const d = {low: false, empty: false, mat: (TY[S.ct].S || {}).mat || '', wall: (TY[S.ct].S || {}).wall || 1, hole: DEF.hole, fill: S.fill}; S.auto = {}; for (const k in r) if (same(S[k], r[k])) S.auto[k] = [r[k], k in d ? d[k] : '']; }
+  if (set) { const was = S.auto, now = {}; for (const k in was) if (!(k in r) && same(S[k], was[k][0])) S[k] = was[k][1]; for (const k in r) { if (k in was && same(was[k][0], r[k]) && !same(S[k], r[k])) { now[k] = was[k]; continue; } now[k] = [r[k], k in was && same(S[k], was[k][0]) ? was[k][1] : S[k]]; S[k] = r[k]; } S.auto = now; }
+  told(said, no);
+}
+function told(said, no) {
+  if (!said) ({said, no} = readMust(S.must)); const L = Object.keys(said), {r} = readMust(S.must), yes = L.filter(k => same(S[k], r[k])).map(k => said[k]), own = L.filter(k => !same(S[k], r[k])).map(k => said[k]), put = (id, t) => { $(id).hidden = !t; $(id).textContent = t; };
+  put('read', yes.length ? '계산에 반영했어요: ' + yes.join(', ') : ''); put('unread', [no.length ? '계산에 넣지 못했어요. 도면에는 글로만 들어가요: ' + no.join(' / ') : '', own.length ? '칸에 적은 값이 달라서 칸의 값으로 계산해요: ' + own.join(', ') : ''].filter(Boolean).join('\n'));
 }
 const mine = k => !!(S.touched && S.touched[k]) && S[k] !== '', touch = k => { S.touched = {...S.touched, [k]: 1}; };   // 사람이 직접 넣은 값인지
 
@@ -112,7 +148,7 @@ function form() {
   $('oFl').hidden = S.sec !== 'fluted'; $('oDr').hidden = S.sec !== 'oval' && S.sec !== 'rounded_rect'; $('oCr').hidden = S.sec !== 'rounded_rect'; $('oRs').hidden = S.sec === 'fluted' && S.domed; $('oLp').hidden = !S.loop; $('headO').textContent = S.head + '%'; $('depthO').textContent = S.depth + '%'; $('drO').textContent = S.dr + '%'; $('crO').textContent = S.cr + '%'; $('bUndo').disabled = !hist.length; if (S.w || S.h || S.maxH || S.maxC) $('dSize').open = true;
 }
 const change = () => { form(); if (!tab) overlay(); calc(); keep(); };
-let editing = null; F.forEach(k => { const e = $(k); e.addEventListener('focus', () => editing = null); e.addEventListener('input', () => { if (editing !== k) { push(); editing = k; } touch(k); S[k] = e.type === 'checkbox' ? e.checked : e.type === 'range' || k === 'count' ? +e.value : e.value; if (k === 'must') applyMust(true); if ((k === 'must' || k === 'fill') && +S.fill > 0) S.name = S.name.replace(/^[\d.]+\s*ml/i, S.fill + 'ml'); if (e.type === 'checkbox') editing = null; change(); }); });
+let editing = null; F.forEach(k => { const e = $(k); e.addEventListener('focus', () => editing = null); e.addEventListener('input', () => { if (editing !== k) { push(); editing = k; } touch(k); S[k] = e.type === 'checkbox' ? e.checked : e.type === 'range' || k === 'count' ? +e.value : e.value; if (k === 'must') applyMust(true); else told(); if ((k === 'must' || k === 'fill') && +S.fill > 0) S.name = S.name.replace(/^[\d.]+\s*ml/i, S.fill + 'ml'); if (e.type === 'checkbox') editing = null; change(); }); });
 $('sec').onclick = e => { const b = e.target.closest('button'); if (b) { push(); touch('sec'); S.sec = b.dataset.v; change(); } };
 /* 사진에서 잰 마개 조각을 종류에 맞는 부품 수로 바꾼다 */
 function parts(st, ct, W, H0) {
@@ -121,19 +157,19 @@ function parts(st, ct, W, H0) {
   if (ct === 'mist' && st.length === 2) return [st[0], [st[1][0] * 1.08, st[1][1] * .2], [st[1][0], st[1][1] * .8]]; return T.map(x => [x[1] / d * D, x[2] / h * H]);
 }
 function setType(t) {   // 종류만 바꾸고 사진과 용량, 요청사항은 그대로
-  const was = TY[S.ct].S || {}, now = TY[t].S || {}, m = S.m; if (S.wall === (was.wall || 1)) S.wall = now.wall || 1; if (!S.mat || S.mat === (was.mat || DEF.mat)) S.mat = now.mat || DEF.mat; if (t !== S.ct) S.neck = 'auto';
+  const was = TY[S.ct].S || {}, now = TY[t].S || {}, m = S.m; if (!(S.auto && S.auto.wall) && S.wall === (was.wall || 1)) S.wall = now.wall || 1; if (!(S.auto && S.auto.mat) && (!S.mat || S.mat === (was.mat || DEF.mat))) S.mat = now.mat || DEF.mat; if (t !== S.ct) S.neck = 'auto';
   if (t === 'tube') { S.sec = 'tube'; m.prof = [[0, 1], [1, .637]]; S.loop = false; } else if (S.sec === 'tube') { S.sec = 'round'; m.prof = [[0, 1], [1, 1]]; } if (t === 'jar') S.rs = 2; else if (S.ct === 'jar') S.rs = 12;
   m.stack = parts(m.stack, t, 2 * m.hw); S.ct = t; if (ONE.includes(t)) { S.oc = S.low = false; S.closed = null; }
 }
 function base(t) {   // 사진이 없을 때의 기본 모양
-  const T = TY[t], one = ONE.includes(t), was = S.auto || {}, had = {touched: S.touched || {}}; for (const k of [...F, 'sec']) if (mine(k) && k !== 'neck' && !(k === 'sec' && (S.sec === 'tube' || t === 'tube')) && !(one && (k === 'oc' || k === 'low')) && !(t === 'tube' && k === 'loop')) had[k] = k in was && String(S[k]) === String(was[k][0]) ? was[k][1] : S[k];   // 직접 넣은 값은 그대로 둔다
+  const T = TY[t], one = ONE.includes(t), was = S.auto || {}, had = {touched: S.touched || {}, auto: {}}; for (const k of [...F, 'sec']) if (mine(k) && k !== 'neck' && !(k === 'sec' && (S.sec === 'tube' || t === 'tube')) && !(one && (k === 'oc' || k === 'low')) && !(t === 'tube' && k === 'loop')) had[k] = k in was && String(S[k]) === String(was[k][0]) ? was[k][1] : S[k], k in was && String(S[k]) !== String(was[k][0]) && (had.auto[k] = was[k]);   // 직접 넣은 값은 그대로 둔다
   const keepV = {brand: S.brand, must: S.must === DEF.must ? '' : S.must}, sizes = {}; S = clone(DEF); if (t === 'mist') { if (keepV.must) S.must = keepV.must; if (had.fill && !had.w && !had.h) Object.assign(sizes, {w: '', h: ''}); Object.assign(S, sizes, had, {brand: keepV.brand}); if (had.fill && !had.name) S.name = S.name.replace(/^[\d.]+\s*ml/i, S.fill + 'ml'); return; }
   const st = Geom.STACK[t], h = st.reduce((a, x) => a + x[2], 0), W = Math.min(430, 780 / (T.hr + h)); Object.assign(S, {...keepV, name: `${T.f}ml ${T.n}`, ct: t, fill: T.f, w: '', h: '', maxC: '', low: false, empty: false, sec: 'round', loop: false, oc: false, color: ''}, T.S || {}, had); if (!had.name) S.name = `${S.fill}ml ${T.n}`; S.m = {cx: 450, bottom: 900, top: 900 - W * T.hr, hw: W / 2, prof: [[0, 1], [1, T.top || 1]], stack: st.map(x => [x[1] * W, x[2] * W]), cap: [W * .7, W * .7]};
 }
 $('types').onclick = async e => {
   const b = e.target.closest('button'); if (!b || (b.dataset.v === S.ct && S.picked)) return; const t = b.dataset.v; push(); if (ctl) ctl.abort();
   if (S.demo) { base(t); S.demo = true; } else { const turn = t === 'tube' && !S.rot; setType(t); if (turn) { await rotate(2); msg('튜브는 캡이 위로 가게 돌려서 맞춰요. 도면 첫 장에는 원래 방향으로 들어가요.'); } else if (det) use(det); }
-  S.picked = true; tab = 0; tabsUi(); applyMust(S.demo); layout(); change();
+  S.picked = true; tab = 0; tabsUi(); applyMust(true); layout(); change();
 };
 function reqs() {
   const L = [...(TY[S.ct].req || []), ...REQ], has = linesOf(S.must), b = $('reqs'), key = L.join() + '|' + has.join(); if (b.dataset.k === key) return; b.dataset.k = key; const foc = b.contains(document.activeElement) && document.activeElement.textContent; b.textContent = '';

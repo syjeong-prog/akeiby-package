@@ -54,6 +54,7 @@ input[type=range]{width:100%;accent-color:var(--brand);height:28px;margin:0}
 .note{font-size:13px;color:var(--mute);margin:6px 0 0}
 .btn{width:100%;min-height:42px;border:0;border-radius:10px;background:var(--brand);color:#fff;font-weight:700;margin-top:8px;padding:8px 12px}.btn.alt{background:var(--field);color:var(--ink);border:1px solid var(--line)}
 .read{font-size:13px;background:color-mix(in srgb,var(--brand) 10%,transparent);border-radius:10px;padding:7px 10px;margin-top:7px}
+.read.no{background:light-dark(#fff3d6,#3a2f14);color:light-dark(#6d4700,#ffd98a);white-space:pre-line}
 .seg{display:grid;grid-template-columns:repeat(4,1fr);background:var(--field);border:1px solid var(--line);border-radius:10px;padding:3px;gap:2px}.seg button{border:0;background:transparent;border-radius:8px;min-height:36px;padding:4px 2px;font-size:13px;font-weight:600}.seg button[aria-pressed=true]{background:var(--brand);color:#fff}
 #more summary{cursor:pointer;font-size:14.5px;font-weight:800}#more section{border-top:1px solid var(--line);margin-top:14px;padding-top:10px}#more h3{font-size:13.5px;margin:0}
 #types{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}#types button{display:grid;justify-items:center;gap:3px;border:1px solid var(--line);background:var(--field);border-radius:12px;padding:8px 2px 7px;font-size:13px;font-weight:600}#types svg{width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linejoin:round;stroke-linecap:round}#types button:hover{border-color:var(--brand)}#types button[aria-pressed=true]{background:var(--brand);border-color:var(--brand);color:#fff}
@@ -71,8 +72,8 @@ output{float:right;color:var(--ink)}
   <section class="step"><h2><b>3</b>용량과 요청사항</h2>
     <div class="row"><div><label for="fill">용량 (ml)</label><input id="fill" type="number" min="1" max="5000" step="any" inputmode="decimal"></div><div><label for="name">품명</label><input id="name"></div></div>
     <label for="must">요청사항 (한 줄에 하나씩)</label><textarea id="must" placeholder="전체 높이 15cm 이하&#10;재질은 PET"></textarea>
+    <div class="read" id="read" role="status" hidden></div><div class="read no" id="unread" role="status" hidden></div>
     <div id="reqs" role="group" aria-label="자주 쓰는 요청사항"></div>
-    <div class="read" id="read" hidden></div>
     <label class="chk" for="low" id="lowL"><input type="checkbox" id="low">스프레이·펌프를 최대한 낮게</label>
     <label class="chk" for="empty"><input type="checkbox" id="empty">공병으로 출시 (내용물 충전 없음)</label>
     <label class="chk" for="oc" id="ocL"><input type="checkbox" id="oc">마개를 덮는 캡이 있어요</label>
