@@ -54,6 +54,7 @@ input[type=range]{width:100%;accent-color:var(--brand);height:28px;margin:0}
 .note{font-size:13px;color:var(--mute);margin:6px 0 0}
 .btn{width:100%;min-height:42px;border:0;border-radius:10px;background:var(--brand);color:#fff;font-weight:700;margin-top:8px;padding:8px 12px}.btn.alt{background:var(--field);color:var(--ink);border:1px solid var(--line)}
 .read{font-size:13px;background:color-mix(in srgb,var(--brand) 10%,transparent);border-radius:10px;padding:7px 10px;margin-top:7px}
+.read.no{background:light-dark(#fff3d6,#3a2f14);color:light-dark(#6d4700,#ffd98a);white-space:pre-line}
 .seg{display:grid;grid-template-columns:repeat(4,1fr);background:var(--field);border:1px solid var(--line);border-radius:10px;padding:3px;gap:2px}.seg button{border:0;background:transparent;border-radius:8px;min-height:36px;padding:4px 2px;font-size:13px;font-weight:600}.seg button[aria-pressed=true]{background:var(--brand);color:#fff}
 #more summary{cursor:pointer;font-size:14.5px;font-weight:800}#more section{border-top:1px solid var(--line);margin-top:14px;padding-top:10px}#more h3{font-size:13.5px;margin:0}
 #types{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}#types button{display:grid;justify-items:center;gap:3px;border:1px solid var(--line);background:var(--field);border-radius:12px;padding:8px 2px 7px;font-size:13px;font-weight:600}#types svg{width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linejoin:round;stroke-linecap:round}#types button:hover{border-color:var(--brand)}#types button[aria-pressed=true]{background:var(--brand);border-color:var(--brand);color:#fff}
@@ -71,8 +72,8 @@ output{float:right;color:var(--ink)}
   <section class="step"><h2><b>3</b>용량과 요청사항</h2>
     <div class="row"><div><label for="fill">용량 (ml)</label><input id="fill" type="number" min="1" max="5000" step="any" inputmode="decimal"></div><div><label for="name">품명</label><input id="name"></div></div>
     <label for="must">요청사항 (한 줄에 하나씩)</label><textarea id="must" placeholder="전체 높이 15cm 이하&#10;재질은 PET"></textarea>
+    <div class="read" id="read" role="status" hidden></div><div class="read no" id="unread" role="status" hidden></div>
     <div id="reqs" role="group" aria-label="자주 쓰는 요청사항"></div>
-    <div class="read" id="read" hidden></div>
     <label class="chk" for="low" id="lowL"><input type="checkbox" id="low">스프레이·펌프를 최대한 낮게</label>
     <label class="chk" for="empty"><input type="checkbox" id="empty">공병으로 출시 (내용물 충전 없음)</label>
     <label class="chk" for="oc" id="ocL"><input type="checkbox" id="oc">마개를 덮는 캡이 있어요</label>
@@ -89,7 +90,7 @@ output{float:right;color:var(--ink)}
     <div id="oDr"><label for="dr">두께 (폭 대비) <output id="drO"></output></label><input id="dr" type="range" min="25" max="100"></div>
     <div id="oCr"><label for="cr">모서리 둥글기 <output id="crO"></output></label><input id="cr" type="range" min="2" max="48"></div>
     <div class="row"><div><label for="rb">바닥 둥글기</label><input id="rb" type="range" min="0" max="24"></div><div id="oRs"><label for="rs">어깨 둥글기</label><input id="rs" type="range" min="0" max="24"></div></div>
-    <div id="oLp"><div class="row"><div><label for="hole">고리 구멍 (mm)</label><input id="hole" type="number" min="1.5" max="15" step=".1"></div></div><label class="chk" for="kr"><input type="checkbox" id="kr">체인과 링도 그리기</label></div>
+    <div id="oLp"><div class="row"><div><label for="hole">고리 구멍 (mm)</label><input id="hole" placeholder="3.2" type="number" min="1.5" max="15" step=".1"></div></div><label class="chk" for="kr"><input type="checkbox" id="kr">체인과 링도 그리기</label></div>
   </section>
   <section><h3>마개</h3>
     <label for="neck">넥 규격</label><select id="neck"></select>
@@ -97,7 +98,7 @@ output{float:right;color:var(--ink)}
   </section>
   <section><h3>재질과 도면 정보</h3>
     <div class="row"><div><label for="brand">브랜드명</label><input id="brand" placeholder="비우면 품명"></div>    <div><label for="mat">재질</label><input id="mat" list="mats" placeholder="예: HDPE"><datalist id="mats"><option>PP<option>PET<option>PETG<option>HDPE<option>LDPE</datalist></div><div><label for="color">색</label><input id="color" placeholder="예: 반투명 유백"></div>
-    <div><label for="wall">살두께 (mm)</label><input id="wall" type="number" min=".5" max="4" step=".1"></div></div>
+    <div><label for="wall">살두께 (mm)</label><input id="wall" placeholder="1" type="number" min=".5" max="4" step=".1"></div></div>
   </section>
   </details>
 </aside>

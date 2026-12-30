@@ -32,13 +32,13 @@ function hull(pts) {
   return [h(P).concat(h(P.slice().reverse()))];
 }
 function fillet(P, R) {   // 꺾인 점마다 반지름 R[i]로 둥글림
-  const o = [P[0]];
+  const o = [P[0]]; o.R = P.map(() => 0);   // o.R: 자리가 모자라 줄어든 뒤의 실제 반지름
   for (let i = 1; i < P.length - 1; i++) {
     const a = P[i - 1], b = P[i], c = P[i + 1], u = [a[0] - b[0], a[1] - b[1]], v = [c[0] - b[0], c[1] - b[1]], lu = Math.hypot(...u), lv = Math.hypot(...v);
     const cs = Math.max(-1, Math.min(1, (u[0] * v[0] + u[1] * v[1]) / (lu * lv || 1))), an = Math.acos(cs);
     if (R[i] < .05 || an > PI - .02 || an < .05) { o.push(b); continue; }
     const t = Math.min(R[i] / Math.tan(an / 2), lu * .48, lv * .48), p = [b[0] + u[0] / lu * t, b[1] + u[1] / lu * t], q = [b[0] + v[0] / lv * t, b[1] + v[1] / lv * t];
-    const r = t * Math.tan(an / 2), m = [(u[0] / lu + v[0] / lv), (u[1] / lu + v[1] / lv)], lm = Math.hypot(...m), d = r / sin(an / 2), ce = [b[0] + m[0] / lm * d, b[1] + m[1] / lm * d];
+    const r = o.R[i] = t * Math.tan(an / 2), m = [(u[0] / lu + v[0] / lv), (u[1] / lu + v[1] / lv)], lm = Math.hypot(...m), d = r / sin(an / 2), ce = [b[0] + m[0] / lm * d, b[1] + m[1] / lm * d];
     let a0 = Math.atan2(p[1] - ce[1], p[0] - ce[0]), a1 = Math.atan2(q[1] - ce[1], q[0] - ce[0]); if (a1 - a0 > PI) a1 -= 2 * PI; if (a0 - a1 > PI) a1 += 2 * PI;
     for (let k = 0; k <= 18; k++) { const w = a0 + (a1 - a0) * k / 18; o.push([ce[0] + r * cos(w), ce[1] + r * sin(w)]); }
   }
@@ -54,16 +54,16 @@ class Body {
   constructor(sp, W, H, ringR, ringH, nk) {
     const b = sp.body; Object.assign(this, {W, H, ringR, ringH, nk, t: b.wall_mm || 1, tb: b.bottom_mm || 1.3, push: b.pushup_mm == null ? 1.5 : b.pushup_mm});
     const s = b.section || {type: 'round'}; this.sec = s; this.ty = s.type; this.dr = (s.type === 'oval' || s.type === 'rounded_rect') ? (s.depth_ratio || .6) : s.type === 'tube' ? 2 / PI : 1; this.tube = s.type === 'tube'; if (this.tube) { this.push = 0; this.tb = 5; }
-    let pr = (b.profile || [[0, 1], [1, 1]]).slice().sort((a, c) => a[0] - c[0]); const mx = Math.max(...pr.map(p => p[1])); pr = pr.map(p => [p[0], p[1] / mx]);
+    let pr = (b.profile || [[0, 1], [1, 1]]).slice().sort((a, c) => a[0] - c[0]); const mx = Math.max(...pr.map(p => p[1])); pr = pr.map(p => [p[0], p[1] / mx]); this.sp0 = pr.slice(1, -1);
     const L = Math.min(W * .24, H * .24); this.rb = Math.min((b.bottom_radius_ratio == null ? .08 : b.bottom_radius_ratio) * W, L); this.rs = Math.min((b.shoulder_radius_ratio == null ? .1 : b.shoulder_radius_ratio) * W, L);
     const raw = pr.map(p => [W / 2 * p[1], p[0] * H]); if (raw[0][1] > 0) raw.unshift([raw[0][0], 0]); if (raw[raw.length - 1][1] < H) raw.push([raw[raw.length - 1][0], H]);
     if (s.type === 'fluted' && s.domed && raw.length > 2) raw.splice(0, raw.length, ...smooth(raw));
     this.domed = this.ty === 'fluted' && !!s.domed;
     if (this.tube) this.rs = W / PI * .3;   // 튜브 어깨(원뿔) 높이
-    const mkEdge = () => fillet([[0, 0], ...raw, [0, H]], [0, this.rb, ...raw.slice(1, -1).map(() => Math.max(this.rs, W * .12)), this.rs, 0]).slice(1, -1);
+    const mkEdge = () => fillet([[0, 0], ...raw, [0, H]], [0, this.rb, ...raw.slice(1, -1).map(() => Math.max(this.rs, W * .12)), this.rs, 0]);
     // 바닥 모서리를 둥글려도 실제 최대 폭이 치수(W)와 같게
-    const wide = Math.max(...(this.domed ? [Body.at(raw, this.rb), ...raw.filter(p => p[1] >= this.rb).map(p => p[0])] : mkEdge().map(p => p[0]))), fx = W / 2 / wide; raw.forEach(p => { p[0] *= fx; });
-    this.raw = raw; this.edge = mkEdge();
+    const wide = Math.max(...(this.domed ? [Body.at(raw, this.rb), ...raw.filter(p => p[1] >= this.rb).map(p => p[0])] : mkEdge().slice(1, -1).map(p => p[0]))), fx = W / 2 / wide; raw.forEach(p => { p[0] *= fx; });
+    this.raw = raw; const F = mkEdge(); this.edge = F.slice(1, -1); this.rad = F.R.slice(1, -1);   // raw 점마다의 둥글기
     if (this.ty === 'fluted') {
       const n = this.n = Math.max(5, Math.round(s.count || 10)); let d = (s.flute_depth_ratio || .05) * 2;
       const g = d => { const Rv = 1 - d, a = Rv * sin(PI / n), sag = 1 - Rv * cos(PI / n); return [a, sag]; };
@@ -96,6 +96,15 @@ class Body {
     return Math.min(this.rho(z, th, this.t), this.rho(z2, th, this.t)); }
   ring(z, inner, M = this.M) { const o = []; for (let i = 0; i < M; i++) { const t = 2 * PI * i / M, r = inner ? this.irho(z, t) : this.rho(z, t); o.push([r * cos(t), r * sin(t)]); } return o; }
   ext(z) { const [a, b] = this.par(z); if (this.ty !== 'fluted') return [a, b]; let x = 0, y = 0; for (const p of this.ring(z)) { x = Math.max(x, p[0]); y = Math.max(y, p[1]); } return [x, y]; }
+  /* 도면에 적을 높이마다의 폭: 아래, 중간 점(허리는 실제로 가장 가는 곳), 어깨 아래. r은 그 자리의 옆선 둥글기 */
+  levels() {
+    if (this.tube) return []; const H = this.H, f = z => this.ext(z)[0], L = [], top = H - (this.domed ? this.rt : this.rs);
+    if (this.W - 2 * f(this.rb) > 1) L.push({z: this.rb, d: 2 * f(this.rb)});
+    if (!this.domed) for (let i = 1; i < this.raw.length - 1; i++) { let z = this.raw[i][1]; const [a, b, c] = [this.raw[i - 1][0], this.raw[i][0], this.raw[i + 1][0]], s = b < a && b < c ? 1 : b > a && b > c ? -1 : 0; if (z <= this.rb || z >= top) continue; if (s) { let v = s * f(z); for (let k = -30; k <= 30; k++) { const q = this.raw[i][1] + k * H / 400, w = s * f(q); if (q > this.rb && q < top && w < v - 1e-6) { v = w; z = q; } } } L.push({z, d: 2 * f(z), r: this.rad[i], p: 1, i}); }
+    else for (const q of (this.sp0 || [])) if (q[0] * H > this.rb && q[0] * H < top) L.push({z: q[0] * H, d: 2 * f(q[0] * H), p: 1});
+    if (this.W - 2 * f(top) > 1) L.push({z: top, d: 2 * f(top)}); return L;
+  }
+  footR() { const [a, b, c] = [.06, .35, .85].map(t => { const z = t * Math.min(this.rb, this.par(this.rb)[1] * .9); return [this.ext(z)[0], z]; }), h = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]), s = Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])); return s > 1e-9 ? h(a, b) * h(b, c) * h(a, c) / 2 / s : 0; }   // 볼륨 바닥의 옆선 둥글기를 그려진 모양에서 잼
   zs(n = 70) { const H = this.H, e = Math.min(.2, 8 / H), m = Math.floor(n / 3), s = new Set(); for (let i = 0; i <= n; i++) s.add(H * i / n); for (let i = 0; i < m; i++) { s.add(H * e * (i / m) ** 2); s.add(H - H * e * (i / m) ** 2); } return [...s].sort((a, b) => a - b); }
   get ztop() { return this.H + this.ringH + this.nk.H; }
   pushR() { return Math.min(13 / 45 * this.W, this.W * this.dr * .32); }
