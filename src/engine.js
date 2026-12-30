@@ -219,6 +219,16 @@
   // product names on the box carry no brand word: '아케이바이 욕실 선반' -> '욕실 선반', 'Akeiby Adhesive …' -> 'Adhesive …'
   function stripBrand(s) { return String(s || '').replace(/^\s*(아케이\s*바이|akei\s*by)\s*[+·:\-]?\s*/i, '').trim(); }
   function cleanLines(t) { return t.replace(/\u000b/g, '\n').split('\n').map(s => s.replace(/\s+$/, '')); }
+  // 줄 맨 앞 [항목 이름]은 원래 굵게 나오므로 이름 안팎의 굵은 표시(**)를 뺌. [**제품명**] 값 → [제품명] 값
+  // 그대로 두면 ** 글자가 상자에 인쇄됨. 값에 있던 굵은 표시는 유지
+  function cleanLabel(l) {
+    if (!/\*\*/.test(l) || !/^\s*(?:\*\*)?\s*\[/.test(l)) return l;
+    const seg = l.split('**').map((t, i) => ({ t, b: i % 2 === 1 })), plain = seg.map(q => q.t).join(''), end = plain.indexOf(']') + 1;
+    if (!end) return l;
+    let at = 0, rest = '';
+    for (const q of seg) { const t = q.t.slice(Math.max(0, end - at)); at += q.t.length; if (t) { const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(t); rest += q.b && m[2] ? m[1] + '**' + m[2] + '**' + m[3] : t; } }
+    return plain.slice(0, end).trim().replace(/^\[\s+|\s+\]$/g, t => t.trim()) + rest;
+  }
   // elements: [{text, x, y}] from a slide
   // 아케이바이 뒷면: 소비자상담실 전화번호 뒤에 akei.shop이 꼭 들어가게 (이미 있으면 그대로)
   const SHOP = 'akei.shop', PHONE_RE = /\d{2,4}-\d{3,4}-\d{4}/;
@@ -230,6 +240,45 @@
     }
     return t.replace(/\s+$/, '') + '\n' + SHOP;
   }
+  // 뒷면 문안에서 인쇄 전에 확인할 줄 찾기 (문안은 바꾸지 않고, 고치는 방법만 fix로 돌려줌)
+  // 돌려주는 값: [{ k, lv, msg, label, fix(text) }]
+  const HOLD_RE = /[(\[<]?\s*(비워\s*주세요|비워\s*두기|비워\s*둘\s*것|추후\s*(기입|입력|전달)|미정|TBD|[xX○]{2,}\s*(cm|mm|g|ml)?)\s*[)\]>]?\s*$/;
+  // 슬라이드에서 온 굵은 표시(**)는 괄호 밖·안 어디에나 있을 수 있음: **[제조연월]** · [**제조연월**]
+  const DATE_RE = /^(\s*(?:\*\*)?\s*\[\s*(?:\*\*)?\s*제조\s*연월일?\s*(?:\*\*)?\s*\](?:\*\*)?)[ \t]*(\S.*)$/;
+  function lintCopy(text) {
+    const out = [], L = String(text || '').split('\n'), plain = l => l.replace(/\*\*/g, ''), P = L.map(plain);
+    const cut = (t, n = 26) => { t = t.trim(); return t.length > n ? t.slice(0, n) + '…' : t; };
+    const some = (a, n = 3) => a.slice(0, n).map(t => `‘${cut(t)}’`).join(', ') + (a.length > n ? ` 외 ${a.length - n}줄` : '');
+    const each = (t, f) => t.split('\n').map(f).join('\n');
+    // 제조연월: 단상자는 비워 두고 나중에 찍음
+    const di = L.findIndex(l => DATE_RE.test(l));
+    if (di >= 0) {
+      const v = plain(DATE_RE.exec(L[di])[2]).trim(), hold = HOLD_RE.test(v);
+      out.push({ k: 'date', lv: hold ? 'err' : 'warn', msg: hold ? `제조연월 칸에 안내 글이 남아 있어요: ‘${cut(v)}’. 이대로 저장하면 상자에 인쇄돼요` : `제조연월 칸에 ${/\d/.test(v) ? '날짜가' : '글이'} 있어요: ‘${cut(v)}’. 나중에 따로 찍는 제품이면 비워 주세요`, label: '제조연월 비우기', fix: t => each(t, l => l.replace(DATE_RE, '$1')) });
+    }
+    const hold = P.filter((l, i) => i !== di && !/^##/.test(l) && HOLD_RE.test(l) && /\]|[(\[<]/.test(l));
+    if (hold.length) out.push({ k: 'hold', lv: 'err', msg: `안내 글이 문안에 남아 있어요: ${some(hold)}` });
+    // 규격: 셋 이상 곱한 치수 중 하나만 m
+    const odd = P.filter(l => /규격|크기|사이즈|[xX×]/.test(l)).filter(l => (l.match(/\d[\d.]*\s*(?:mm|cm|m)?(?:\s*[xX×*]\s*\d[\d.]*\s*(?:mm|cm|m)?(?![a-z]))+/g) || []).some(g => { const u = [...g.matchAll(/\d\s*(mm|cm|m)(?![a-z])/g)].map(m => m[1]); return u.length >= 3 && u.filter(x => x === 'm').length === 1; }));
+    if (odd.length) out.push({ k: 'unit', lv: 'warn', msg: `규격 단위를 확인해 주세요. cm 사이에 m가 하나 있어요: ${some(odd, 2)}` });
+    // 같은 줄이 두 번
+    const seen = new Set(), dup = [];
+    for (const l of P) { const q = l.replace(/^\s*\d+\.\s*/, '').replace(/\s/g, ''); if (/^##/.test(l) || q.length < 8) continue; if (seen.has(q)) dup.push(l); seen.add(q); }
+    if (dup.length) out.push({ k: 'dup', lv: 'warn', msg: `같은 줄이 두 번 있어요: ${some(dup, 2)}` });
+    // 번호가 건너뛰거나 겹침 (제목이 바뀌거나 1번부터 다시 시작하면 새 목록)
+    const gap = []; let last = 0;
+    for (const l of P) { if (/^##/.test(l)) { last = 0; continue; } const m = /^\s*(\d{1,2})\.\s*\D/.exec(l); if (!m) continue; const n = +m[1]; if (last && n !== 1 && n !== last + 1) gap.push(`${last}번 다음이 ${n}번`); last = n; }
+    if (gap.length) out.push({ k: 'gap', lv: 'warn', msg: `번호 순서를 확인해 주세요: ${gap.slice(0, 3).join(', ')}` });
+    // 띄어쓰기
+    const sp = P.filter(l => /^\s*\d{1,2}\.[^\s\d]/.test(l) || /\S {2,}\S/.test(l));
+    if (sp.length) out.push({ k: 'space', lv: 'warn', msg: `띄어쓰기를 확인해 주세요: ${some(sp.map(l => { const i = Math.max(0, l.search(/\S {2,}\S/)); return i > 12 ? '…' + l.slice(i - 10) : l; }))}`, label: '띄어쓰기 맞추기', fix: t => each(t, l => l.replace(/^((?:\*\*)?\s*\d{1,2}\.)(?=[^\s\d])/, '$1 ').replace(/(\S) {2,}(?=\S)/g, '$1 ')) });
+    // 상담실 전화번호
+    const ci = P.findIndex(l => /소비자\s*상담|고객\s*센터/.test(l));
+    if (ci >= 0) { const near = P.slice(ci, ci + 3).join('\n'); if (!/(?<!\d)(\d{2,4}-\d{3,4}-\d{4}|1\d{3}-\d{4})(?!\d)/.test(near)) out.push({ k: 'phone', lv: 'warn', msg: `상담실 전화번호를 확인해 주세요: ${some([P[ci]])}` }); }
+    return out;
+  }
+  // 영문 제품명에서 대문자가 잘못 이어진 낱말 (MIni, DOor)
+  const oddCaps = s => (String(s || '').match(/\b[A-Z]{2}[a-z]{2,}\b/g) || []);
   function parseSlide(elements) {
     const els = elements.filter(e => e.text && e.text.trim());
     const all = els.map(e => e.text).join('\n');
@@ -251,6 +300,8 @@
     if (!res.nameKo && title) res.nameKo = title.text.trim().split('\n')[0].replace(/\s*\/.*$/, '');
     // 영문 제품명: 브랜드 이름으로 시작하지 않아도, 앞면 글 중 영어로만 된 첫 줄
     if (!res.nameEn) { const i = res.extra.findIndex(l => /^[A-Za-z][A-Za-z0-9 &'’.,()\-]+$/.test(l)); if (i >= 0) res.nameEn = res.extra.splice(i, 1)[0]; }
+    // 그래도 없으면(<앞면> 표시가 없는 슬라이드 등) 뒷면이 아닌 글에서 Akeiby…로 시작하는 줄을 찾음. 자동으로 찾은 것이라 확인이 필요함
+    if (!res.nameEn) { const l = els.filter(e => e !== back).flatMap(e => cleanLines(e.text)).map(t => t.trim()).find(t => /^(akei|simpleef|saloom)[a-z]*\s+[A-Za-z0-9]/i.test(t) && !/[가-힣]|\.shop/i.test(t)); if (l) { res.nameEn = l; res.enGuess = true; } }
     res.extra = res.extra.filter(l => l !== res.nameKo);
     // 어느 브랜드 문안인지
     res.brand = /심플리프|simpleef/i.test(all) ? 'simpleef' : /살룸|saloom/i.test(all) ? 'saloom' : /아케이|akei/i.test(all) ? 'akeiby' : '';
@@ -269,13 +320,16 @@
         blank = 0;
         if (HEAD_RE.test(t.replace(/\s+/g, ' '))) out.push('## ' + t);
         else if (/^akei\.shop$/i.test(t)) break;
-        else out.push(b.replace(/^\*\*(\[[^\]]+\])\s*\*\*\s*/, '$1 ').replace(/^\*\*(\[[^\]]+\])\s*(.*?)\*\*$/, '$1 **$2**').replace(/\*\*\s*\*\*/g, ' ').replace(/\*\*\*\*/g, ''));
+        else out.push(cleanLabel(b).replace(/\*\*\s*\*\*/g, ' ').replace(/\*\*\*\*/g, ''));
       }
       res.back = out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
     }
     // 문안 안의 13자리 바코드 번호 (체크 숫자가 맞는 것만)
     for (const m of all.matchAll(/(?<!\d)(\d[\d \-]{11,17}\d)(?!\d)/g)) { const d = m[1].replace(/\D/g, ''); if (d.length === 13 && ean13(d)) { res.barcode = d; break; } }
+    // 번호가 있는데 체크 숫자나 자릿수가 틀리면 따로 알려 줌
+    if (!res.barcode) for (const m of all.matchAll(/바코드[^\d\n]{0,12}(\d[\d \-]{6,17}\d)(?!\d)|(?<!\d)(\d[\d \-]{11,17}\d)(?!\d)/g)) { const d = (m[1] || m[2]).replace(/\D/g, ''); if (m[1] || d.length === 13) { res.barBad = d; break; } }
     res.qty = qtyOf(res.back, res.extra, res.nameKo);
+    { const q = res.extra.filter(isQty); if (q.length > 1) res.qtyAll = q; }   // 앞면에 개입수가 여러 줄 (중형 10개입 / 대형 10개입)
     res.nameKo = stripBrand(res.nameKo); res.nameEn = stripBrand(res.nameEn);
     for (const e of els) if (e !== front && e !== back && e !== title && !/^바코드$/.test(e.text.trim())) res.notes.push(e.text.trim());
     return res;
@@ -285,13 +339,15 @@
     if (!v) return '';
     let m;
     if ((m = /(\d+)\s*개입/.exec(v))) return m[1] + '개입';
-    if ((m = /(\d+)\s*(세트|매|P|EA|pcs)/i.exec(v))) return m[1] + m[2];
+    if ((m = /(\d+)\s*(세트|매|켤레|P|EA|pcs)/i.exec(v))) return m[1] + m[2];
     if ((m = /(\d+)\s*개/.exec(v))) return m[1] + '개입';
     return '';
   }
+  const isQty = x => /개입|세트|\d\s*(매|켤레|P|EA)$/i.test(x) && !!normQty(x);
   function qtyOf(back, extra, name) {
-    const m = /^\[구성\]\s*(.+)$/m.exec(back || '');
-    return normQty(m && m[1]) || normQty((extra || []).find(x => /개입|세트|\d\s*(매|P|EA)$/i.test(x))) || normQty((/(\d+\s*개입)/.exec(name || '') || [])[1]) || '';
+    // 앞면에 적힌 개입수, 제품명의 'N개입' 순서로 먼저 (뒷면 [구성]은 '본품 4개'처럼 낱개 수일 수 있음). 뒷면은 굵은 표시(**)를 빼고 읽음
+    const m = /^\s*\[\s*구성\s*\]\s*(.+)$/m.exec(String(back || '').replace(/\*\*/g, ''));
+    return normQty((extra || []).find(isQty)) || normQty((/(\d+\s*개입)/.exec(name || '') || [])[1]) || normQty(m && m[1]) || '';
   }
 
   /* ---------------- flow (back copy) ---------------- */
@@ -357,7 +413,8 @@
     const FB = (fonts && fonts.body) || 'pt-r', FH = (fonts && fonts.head) || 'pt-b', FK = (fonts && fonts.key) || 'pt-b';
     const B = [];
     // [항목 이름]은 원래 굵게 나오니, 이름까지 ** 로 감싼 줄은 이름 밖으로 ** 를 옮김 (예: **[제조원] 중국** → [제조원] **중국**)
-    const kvNorm = q => q.replace(/^(\s*)\*\*(\[[^\]]+\])\s*\*\*\s*/, '$1$2 ').replace(/^(\s*)\*\*(\[[^\]]+\])\s*(.+?)\*\*\s*$/, '$1$2 **$3**').replace(/\*\*\s*\*\*/g, '');
+    // (저장된 작업에 남은 [**제조원**] 모양도 여기서 정리됨)
+    const kvNorm = q => cleanLabel(q).replace(/\*\*\s*\*\*/g, '');
     for (const raw of markup.split('\n')) {   // 입력한 그대로: 엔터를 친 곳에서만 줄을 나눔
       const l = raw.split('\u0001').map(kvNorm).join('\u0001').trim();
       if (!l) { B.push({ kind: 'gap' }); continue; }
@@ -1461,6 +1518,6 @@
     return await doc.save();
   }
 
-  const api = { withShop, flowTrack, CS_DEFAULT, splitCS, flowAvoid, toggleBold, textLines, recKey, safe, topFlapZone, stripBrand, stack, ean13, pantoneChip, parseD, toD, xform, rectCmds, bboxOf, setFonts, runWidth, runCmds, wrapRuns, parseSlide, normQty, flowBlocks, flowLayout, fitFlow, prims, elBox, buildTemplate, exportPDF, PT };
+  const api = { withShop, cleanLabel, lintCopy, oddCaps, flowTrack, CS_DEFAULT, splitCS, flowAvoid, toggleBold, textLines, recKey, safe, topFlapZone, stripBrand, stack, ean13, pantoneChip, parseD, toD, xform, rectCmds, bboxOf, setFonts, runWidth, runCmds, wrapRuns, parseSlide, normQty, flowBlocks, flowLayout, fitFlow, prims, elBox, buildTemplate, exportPDF, PT };
   if (typeof module !== 'undefined') module.exports = api; else root.Engine = api;
 })(this);
