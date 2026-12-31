@@ -219,7 +219,10 @@
   // product names on the box carry no brand word: '아케이바이 욕실 선반' -> '욕실 선반', 'Akeiby Adhesive …' -> 'Adhesive …'
   function stripBrand(s) { return String(s || '').replace(/^\s*(아케이\s*바이|akei\s*by)\s*[+·:\-]?\s*/i, '').trim(); }
   // 디자이너에게 남긴 메모나 분리배출 재질처럼 상자 문안이 아닌 줄
-  const MEMO_RE = /분리\s*배출|재활용|마크|^[-·\s]*(뒷면\s*)?라벨|^바코드|^akei\.shop$|디자이너|아웃박스|도면|^(PP|PE|PET|HDPE|LDPE|PS|OTHER)$|^(무색\s*페트|플라스틱|비닐류?|캔류|유리|종이|일반팩|종이팩|멸균팩)$|^\d+$/i;
+  const MEMO_RE = /^[-·*※\s]*(분리\s*배출|재활용\s*(마크|어려움|우수|보통|최우수)|(비닐류?|플라스틱|종이팩?|캔류?|유리|(무색\s*)?페트|식품용)\s*마크|(뒷면\s*)?라벨|바코드|akei\.shop$|디자이너|아웃박스|도면|(PP|PE|PET|HDPE|LDPE|PS|OTHER)$|((무색\s*)?페트|플라스틱|비닐류?|캔류|유리|종이|일반팩|종이팩|멸균팩)$|\d+$)/i;
+  const ASK_RE = /(마크|로고|라벨|바코드|이미지|볼드|굵게|문구).*(추가|넣어|빼|수정|교체|변경|처리).*(주세|부탁)/i;   // 디자이너에게 하는 부탁
+  // 뒷면 표시사항으로 읽는 [항목] 이름. 그 밖의 [ … ]는 디자이너에게 남긴 메모일 수 있음
+  const FIELD_RE = /^\[\s*(제품명|품명|품목|모델명|구성품?|(본품\s*)?규격|치수|크기|(권장\s*)?사이즈|직경|길이|볼륨|용량|중량|무게|(최대\s*(적재\s*)?|제한\s*)?하중|재질|소재|성분|색상|용도|사용\s*연령|섬유의\s*조성[^\]]*|취급\s*상\s*주의\s*사항|(사용\s*시\s*)?주의\s*사항|정격\s*(전압|전류|출력)|(KC\s*)?인증\s*번호|제조국|원산지|제조원|제조사|제조자|제조\s*연월일?|(사용|유통)\s*기한|수입[^\]]{0,8}원|판매원|소비자\s*상담실?)\s*\]/;
   function cleanLines(t) { return t.replace(/\u000b/g, '\n').split('\n').map(s => s.replace(/\s+$/, '')); }
   // 줄 맨 앞 [항목 이름]은 원래 굵게 나오므로 이름 안팎의 굵은 표시(**)를 뺌. [**제품명**] 값 → [제품명] 값
   // 그대로 두면 ** 글자가 상자에 인쇄됨. 값에 있던 굵은 표시는 유지
@@ -260,6 +263,10 @@
     }
     const hold = P.filter((l, i) => i !== di && !/^##/.test(l) && HOLD_RE.test(l) && /\]|[(\[<]/.test(l));
     if (hold.length) out.push({ k: 'hold', lv: 'err', msg: `안내 글이 문안에 남아 있어요: ${some(hold)}` });
+    // 디자이너에게 남긴 분리배출 메모 (예전에 불러온 작업에 남아 있을 수 있음)
+    const memoAt = Q => { const a = Q.findIndex(l => /^[-·*※\s]*분리\s*배출\s*표기/.test(l)); if (a < 0) return null; let b = a + 1; while (b < Q.length && (!Q[b].trim() || MEMO_RE.test(Q[b].trim()))) b++; return [a, b]; };
+    const memo = memoAt(P);
+    if (memo) out.push({ k: 'memo', lv: 'err', msg: `분리배출 메모가 문안에 들어 있어요: ${some(P.slice(...memo).filter(l => l.trim()))}. 이대로 저장하면 상자에 인쇄돼요`, label: '메모 빼기', fix: t => { const T = t.split('\n'), at = memoAt(T.map(plain)); if (at) T.splice(at[0], at[1] - at[0]); return T.join('\n').replace(/\n{3,}/g, '\n\n').trim(); } });
     // 규격: 셋 이상 곱한 치수 중 하나만 m
     const odd = P.filter(l => /규격|크기|사이즈|[xX×]/.test(l)).filter(l => (l.match(/\d[\d.]*\s*(?:mm|cm|m)?(?:\s*[xX×*]\s*\d[\d.]*\s*(?:mm|cm|m)?(?![a-z]))+/g) || []).some(g => { const u = [...g.matchAll(/\d\s*(mm|cm|m)(?![a-z])/g)].map(m => m[1]); return u.length >= 3 && u.filter(x => x === 'm').length === 1; }));
     if (odd.length) out.push({ k: 'unit', lv: 'warn', msg: `규격 단위를 확인해 주세요. cm 사이에 m가 하나 있어요: ${some(odd, 2)}` });
@@ -313,19 +320,20 @@
         if (k) { res.material = k[1].replace(/\s+/g, ''); res.materialSub = sub ? (sub[1] ? '바이오' : '') + sub[2].toUpperCase() : (/철/.test(t) ? '철' : /알루?미늄/.test(t) ? '알미늄' : ''); } } }
     const left = [];   // 슬라이드에 있지만 상자에 넣지 않은 글 (검수에서 알림)
     if (back) {
-      const out = []; let blank = 0, tail = false;
+      const out = []; let blank = 0, shop = false, tail = false;
       // 슬라이드에서 굵게 한 글자는 **…** 로 같이 가져옴 (btext). 제목과 [항목 이름]은 원래 굵게 나오니 표시를 뺌
       for (let l of cleanLines(back.btext || back.text)) {
         const b = l.trim(), t = b.replace(/\*\*/g, '').trim();
         if (/<\s*뒷면/.test(t)) continue;
         if (!t) { blank++; continue; }
         // akei.shop 아래는 보통 분리배출·라벨 메모라 넣지 않지만, 제목이나 [항목]이 다시 나오면 상자에 들어갈 문안임
-        if (tail && (HEAD_RE.test(t.replace(/\s+/g, ' ')) || /^\[[^\]]*\]/.test(t) && !/^\[[^\]]*요청/.test(t))) tail = false;
+        if (tail && (HEAD_RE.test(t.replace(/\s+/g, ' ')) || FIELD_RE.test(t))) tail = false;
+        else if (/^[-·*※\s]*분리\s*배출\s*표기/.test(t) || shop && (MEMO_RE.test(t) || ASK_RE.test(t) || /^\[/.test(t) && !FIELD_RE.test(t))) tail = true;   // 문안 뒤에 나온 메모. 분리배출표기는 akei.shop이 없는 슬라이드에서도 메모
         if (tail) { if (!MEMO_RE.test(t)) left.push(t); continue; }
         if (blank && out.length) out.push('');
         blank = 0;
         if (HEAD_RE.test(t.replace(/\s+/g, ' '))) out.push('## ' + t);
-        else if (/^akei\.shop$/i.test(t)) tail = true;
+        else if (/^akei\.shop$/i.test(t)) shop = tail = true;
         else out.push(cleanLabel(b).replace(/\*\*\s*\*\*/g, ' ').replace(/\*\*\*\*/g, ''));
       }
       res.back = out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
@@ -347,11 +355,11 @@
     if (!v) return '';
     let m;
     if ((m = /(\d+)\s*개입/.exec(v))) return m[1] + '개입';
-    if ((m = /(\d+)\s*(세트|매|켤레|P|EA|pcs)/i.exec(v))) return m[1] + m[2];
+    if ((m = /(\d+)\s*(세트|매입|매|켤레|P|EA|pcs)/i.exec(v))) return m[1] + m[2];
     if ((m = /(\d+)\s*개/.exec(v))) return m[1] + '개입';
     return '';
   }
-  const isQty = x => /개입|세트|\d\s*(매|켤레|P|EA)$/i.test(x) && !!normQty(x);
+  const isQty = x => /개입|매입|세트|\d\s*(매|켤레|P|EA)$/i.test(x) && !!normQty(x);
   function qtyOf(back, extra, name) {
     // 앞면에 적힌 개입수, 제품명의 'N개입' 순서로 먼저 (뒷면 [구성]은 '본품 4개'처럼 낱개 수일 수 있음). 뒷면은 굵은 표시(**)를 빼고 읽음
     const m = /^\s*\[\s*구성\s*\]\s*(.+)$/m.exec(String(back || '').replace(/\*\*/g, ''));
