@@ -188,6 +188,7 @@ input[type=text]:focus,input[type=password]:focus,input[type=number]:focus,selec
 .btn.alt{box-shadow:none}
 .autoRow{display:flex;align-items:center;justify-content:space-between;gap:6px}.autoRow .chk{min-width:0}
 .dsRow{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:end;margin-top:6px}.dsRow .btn{padding:9px 6px;white-space:nowrap}.dsPick>span{display:block;font-size:12px;font-weight:600;margin-bottom:3px}.dsPick .seg{display:flex;border-radius:10px}.dsPick .seg button{flex:1;min-height:38px;padding:5px 4px;font-weight:700;white-space:nowrap}
+.recNotes{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}.recNotes button{border:1px solid var(--line);background:var(--field);color:inherit;border-radius:999px;padding:7px 12px;font-size:13px;cursor:pointer}.recNotes button.on{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:700}.recNotes i{font-style:normal;font-size:11px;opacity:.7}.pffix.alt{background:transparent;color:inherit;border:1px solid var(--line)}
 .itemsRow{display:flex;align-items:center;gap:8px;margin:6px 0 2px;font-size:12px;font-weight:600}.seg{display:inline-flex;border:1px solid var(--line,#ddd);border-radius:8px;overflow:hidden}.seg button{border:0;background:#fff;padding:5px 10px;font-size:12px;cursor:pointer;color:inherit}.seg button+button{border-left:1px solid var(--line,#ddd)}.seg button.on{background:var(--brand,#1E22AA);color:#fff}.boldBtn{min-height:32px;padding:5px 9px;font-size:13px;font-weight:500;white-space:nowrap;flex:none}.boldBtn b{font-weight:900}
 .drop{border-radius:var(--r);border-color:color-mix(in srgb,var(--brand) 30%,var(--line));background:color-mix(in srgb,var(--brand) 4%,var(--panel));transition:background .12s,border-color .12s}
 .drop:hover,.drop.on{border-color:var(--brand);background:color-mix(in srgb,var(--brand) 8%,var(--panel));color:var(--ink)}
@@ -287,6 +288,7 @@ input[type=text]:focus,input[type=password]:focus,input[type=number]:focus,selec
     <label class="chk"><input type="checkbox" id="cRec" checked> 분리배출 표시 넣기</label>
     <label class="chk"><input type="checkbox" id="cFood"> 식품용 마크 넣기</label>
     <div class="row"><div><label for="cMat">분리배출 표시 (공식 도안)</label><select id="cMat"></select></div><div><label for="cSub">세부 표기</label><input type="text" id="cSub" placeholder="예: PP,PE (쉼표=줄바꿈)"></div><div style="flex:0 0 64px"><label for="cSubPt">크기 pt</label><input type="number" id="cSubPt" step="0.5" min="0" placeholder="자동"></div></div>
+    <label id="recNotesL">도안 밑에 넣을 글 <span class="note">(누르면 넣고, 다시 누르면 빼요)</span></label><div class="recNotes" id="recNotes" role="group" aria-labelledby="recNotesL"></div>
     <label class="filebtn" title="마크를 하나 골라 두고 올리면 그 마크를 바꿔요">다른 마크 파일 올리기 (EPS·AI·PDF·PNG)<input type="file" id="fMark" accept=".eps,.ai,.pdf,.png,.jpg,.jpeg" hidden></label>
     <div class="ok" id="spotNote" style="margin-top:10px"><b>팬톤 표기</b> · 블루 = PANTONE 2736 C (C100 M85 Y0 K10)<br>칼선 밖에 팬톤 칩과 ‘2736C’ 표기가 항상 들어가요.</div>
     <label class="chk"><input type="checkbox" id="cOp" checked> 검정(K100) 글자·바코드 오버프린트 <span class="note">(판이 어긋나도 흰 틈이 안 생겨요)</span></label>

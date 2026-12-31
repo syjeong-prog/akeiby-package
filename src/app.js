@@ -187,7 +187,7 @@ function copyToForm() {
   for (const [i, k] of Object.entries(CF)) $(i).value = S.copy[k] || (k === 'material' ? '종이' : '');
   $('cRec').checked = S.copy.recycle !== false; $('cSubPt').value = S.copy.materialSubPt > 0 ? S.copy.materialSubPt : ''; $('cFood').checked = !!S.copy.food;  $('cMarks').checked = S.marks !== false; $('cLive').checked = S.live !== false; $('cOp').checked = S.op !== false; $('cGlue').checked = !!S.glueBlank;
   $('notes').innerHTML = (S.copy.notes || []).length ? '<label>슬라이드 메모</label>' + S.copy.notes.map(n => `<div class="note memo">${esc(n)}</div>`).join('') : '';
-  barState();
+  drawRecNotes(); barState();
 }
 function formToCopy() { for (const [i, k] of Object.entries(CF)) S.copy[k] = $(i).value; S.copy.recycle = $('cRec').checked; S.copy.food = $('cFood').checked; S.spot = true; S.marks = $('cMarks').checked; S.live = $('cLive').checked; S.op = $('cOp').checked; S.glueBlank = $('cGlue').checked; }
 Object.keys(CF).concat(['cRec', 'cMarks', 'cOp', 'cGlue', 'cLive']).forEach(i => $(i).addEventListener('input', () => { formToCopy(); barState(); save(); if (['cOp', 'cGlue'].includes(i) && S.g) render(); }));
@@ -243,6 +243,16 @@ function applyFood() {
   if (rec) { const rb = Engine.elBox(rec, BRAND); t.h = rb.h; t.w = t.h * BRAND.food.w / BRAND.food.h; t.x = rec.rot === 180 ? rb.x + rb.w * 1.18 : rb.x - rb.w * 0.18 - t.w; t.y = rb.y; if (rec.rot === 180) { t.rot = 180; t.flip = true; } else { delete t.rot; delete t.flip; } }
   S.els.push(t);
 }
+// 분리배출 도안 밑에 넣을 글: 디자이너가 버튼으로 고름. 슬라이드 메모에 적힌 글은 점으로 표시
+const REC_NOTES = ['라벨:종이', '재활용 어려움'];
+const recOpts = () => [...new Set([...REC_NOTES, ...(S.copy.recMemo || []), ...(S.copy.recNotes || [])])];
+const recNoteBtns = () => recOpts().map(q => { const on = (S.copy.recNotes || []).includes(q), memo = (S.copy.recMemo || []).includes(q); return `<button type="button" data-note="${esc(q)}" aria-pressed="${on}" class="${on ? 'on' : ''}"${memo ? ' title="슬라이드 메모에 적혀 있어요"' : ''}>${esc(q)}${memo ? ' <i>메모에 있음</i>' : ''}</button>`; }).join('');
+const bindRecNotes = box => box.querySelectorAll('[data-note]').forEach(b => b.onclick = () => { const q = b.dataset.note, n = S.copy.recNotes || []; setRecNotes(n.includes(q) ? n.filter(x => x !== q) : [...n, q]); });
+function drawRecNotes() { const box = $('recNotes'); box.innerHTML = recNoteBtns(); bindRecNotes(box); }
+// 뒤집어 놓은(180°) 마크는 아래쪽이 위에 있으므로 위 끝을 붙잡고 바꿈
+function setNotesOf(e) { const y0 = Engine.elBox(e, BRAND).y; e.notes = (S.copy.recNotes || []).slice(); if ((e.rot || 0) === 180) e.y += y0 - Engine.elBox(e, BRAND).y; }
+function putRecNotes(list) { S.copy.recNotes = recOpts().filter(q => list.includes(q)); for (const e of S.els) if (e.type === 'recycle') setNotesOf(e); drawRecNotes(); }
+function setRecNotes(list) { const els0 = JSON.stringify(S.els), was = { ...S.copy }; putRecNotes(list); if (S.els.length) { snapCopy(els0, was); render(); inspector(); } save(); }
 // 세부 표기도 바로 반영
 $('cSub').addEventListener('input', () => { formToCopy(); for (const e of S.els) if (e.type === 'recycle') e.sub = S.copy.materialSub; render(); save(); });
 $('cSubPt').addEventListener('input', () => { const v = parseFloat($('cSubPt').value) || 0; S.copy.materialSubPt = v; for (const e of S.els) if (e.type === 'recycle') { if (v > 0) e.subPt = v; else delete e.subPt; } render(); inspector(); save(); });
@@ -286,6 +296,7 @@ function markPlan(p, src) {
   const c = S.copy, out = [], k = p.material ? Engine.recKey(p.material, p.materialSub, BRAND) : '', n = S.els.filter(markFile).length;
   if (c.food && !p.food) out.push('식품용 마크를 뺐어요');
   if (!k && ((c.material && c.material !== '종이') || c.materialSub || c.materialSubPt > 0)) out.push(`분리배출 재질을 종이로 되돌렸어요 (앞 제품: ${[c.material || '종이', c.materialSub].filter(Boolean).join(' ')})`);
+  if ((c.recNotes || []).length) out.push(`분리배출 밑의 글을 뺐어요 (${c.recNotes.join(', ')})`);
   if (n) out.push(`올린 마크 파일 ${n}개를 뺐어요`);
   return out;
 }
@@ -323,7 +334,7 @@ function applyParsed(p, src) {
     for (const e of S.els) if (e.type === 'barcode') e.code = bp.code;
   }
   if (other) { for (const e of S.els) if (e.unb) { e.bind = e.unb; delete e.unb; }   // 따로 고친 앞 제품 글이 남지 않게 다시 연결
-    S.els = S.els.filter(e => !markFile(e)); Object.assign(S.copy, { food: false, material: '종이', materialSub: '', materialSubPt: 0 }); }
+    S.els = S.els.filter(e => !markFile(e)); Object.assign(S.copy, { food: false, material: '종이', materialSub: '', materialSubPt: 0, recNotes: [] }); }
   if (other || mk.length) S.copy.markWhy = mk.length ? '제품이 바뀌어 ' + mk.join(', ') : '';
   // 자동으로 찾은 영문명은 확인할 때까지 검수에 표시 (같은 슬라이드에서 이미 확인했으면 다시 묻지 않음)
   S.copy.enWhy = p.enGuess && !(!other && was.nameEn === Engine.stripBrand(p.nameEn) && !was.enWhy) ? 'guess' : '';
@@ -331,6 +342,7 @@ function applyParsed(p, src) {
   S.copy.qtyAll = p.qtyAll && !(!other && !was.qtyAll && was.srcId && was.qty === p.qty) ? p.qtyAll : null;
   // 슬라이드에 있지만 상자에 넣지 않은 글 (같은 슬라이드에서 이미 확인한 것과 같으면 다시 묻지 않음)
   S.copy.left = p.left || null; if (other || S.copy.leftOk !== (p.left || []).join('\n')) S.copy.leftOk = '';
+  S.copy.recMemo = p.recMemo || null; if (other || S.copy.recMemoOk !== (p.recMemo || []).join('\n')) S.copy.recMemoOk = '';
   S.copy.srcId = src || '';
   Object.assign(S.copy, { nameKo: Engine.stripBrand(p.nameKo), nameEn: Engine.stripBrand(p.nameEn), qty: p.qty || '', back: p.back || '', recycle: p.recycle !== false, notes: p.notes || [] });
   if (p.food) S.copy.food = true;
@@ -648,7 +660,7 @@ function applyRec() {
   const back = S.a && S.a.cols.find(c => c.role === 'back');
   const rec = S.els.find(e => e.role === 'recycle');
   if (!S.copy.recycle && rec) S.els = S.els.filter(e => e !== rec);
-  if (S.copy.recycle && !rec && back) { const bc = S.els.find(e => e.role === 'barcode'); const b = bc ? Engine.elBox(bc, BRAND) : { x: back.x1, y: cy1(back) - 30, h: 23 }; S.els.push({ id: 'r' + Date.now(), type: 'recycle', role: 'recycle', material: S.copy.material || '종이', sub: S.copy.materialSub || '', subPt: S.copy.materialSubPt || 0, ...flipOf(bc), x: flipOf(bc).rot ? b.x + b.w + 3 : S.a.lay ? b.x - 18 : back.x1 - 7 * S.a.W / 100 - 15, y: flipOf(bc).rot ? b.y : b.y + b.h - 15, w: 15, fill: 'black' }); }
+  if (S.copy.recycle && !rec && back) { const bc = S.els.find(e => e.role === 'barcode'); const b = bc ? Engine.elBox(bc, BRAND) : { x: back.x1, y: cy1(back) - 30, h: 23 }; S.els.push({ id: 'r' + Date.now(), type: 'recycle', role: 'recycle', material: S.copy.material || '종이', sub: S.copy.materialSub || '', subPt: S.copy.materialSubPt || 0, notes: (S.copy.recNotes || []).slice(), ...flipOf(bc), x: flipOf(bc).rot ? b.x + b.w + 3 : S.a.lay ? b.x - 18 : back.x1 - 7 * S.a.W / 100 - 15, y: flipOf(bc).rot ? b.y : b.y + b.h - 15, w: 15, fill: 'black' }); }
 }
 function syncCopy(noSnap) {
   formToCopy(); if (!noSnap) snap();
@@ -656,7 +668,7 @@ function syncCopy(noSnap) {
     if (el.bind === 'tagline' && !S.copy.tagline) continue;
     if (el.bind) el.text = boundText(el);
     if (el.type === 'barcode') el.code = S.copy.barcode || '';
-    if (el.type === 'recycle') { el.material = S.copy.material || '종이'; el.sub = S.copy.materialSub || ''; el.subPt = S.copy.materialSubPt || 0; }
+    if (el.type === 'recycle') { el.material = S.copy.material || '종이'; el.sub = S.copy.materialSub || ''; el.subPt = S.copy.materialSubPt || 0; setNotesOf(el); }
   }
   const back = S.a && S.a.cols.find(c => c.role === 'back');
   applyRec();
@@ -1242,7 +1254,7 @@ function inspector() {
   if (el.type === 'logo') h += num('w', el.w, '로고 너비 mm');
   if (el.type === 'icon') h += `<label>아이콘</label><div class="icgrid">${Object.keys(BRAND.icons).map(n => `<button data-icon="${n}" class="${el.name === n ? 'on' : ''}" title="${n}">${iconSvg(n)}</button>`).join('')}</div>` + num('s', el.s, '크기 배율') + `<label>네이비 부분 색</label>${sw('map.navy', (el.map || {}).navy || 'navy')}<label>오렌지 부분 색</label>${sw('map.orange', (el.map || {}).orange || 'orange')}`;
   if (el.type === 'barcode') h += `<label>바코드 번호 (EAN-13)</label><input type="text" data-k="code" value="${esc(el.code || '')}" inputmode="numeric">` + num('scale', el.scale || 1, '배율 (1.0 = 37.3×25.9mm · 0.8 아래는 스캔이 안 될 수 있어요)', 0.05) + num('hk', el.hk || 1, '막대 높이 (1.0 = 100% · Shift+끌기로도 조절)', 0.05) + '<p class="note">인쇄소·유통사 기준 배율을 확인해 주세요. 바코드 파일이 따로 있으면 왼쪽 ‘바코드 파일 올리기’로 바꿀 수 있어요.</p>' + (S.a && S.a.bottom ? '<div class="row" style="margin-top:8px"><button class="btn alt" data-act="barBottom">바닥면으로 옮기기</button></div><p class="note">바닥 판 한가운데에 맞춰 넣어요. 바닥면 여백은 1단계 ‘안전 여백’의 뚜껑·바닥 칸에서 줄일 수 있어요. 인쇄소에 바닥 바코드가 되는지 꼭 확인해 주세요.</p>' : '');
-  if (el.type === 'recycle') h += `<label>재질</label><select data-k="material">${matOpts(Engine.recKey(el.material, '', BRAND) || el.material)}</select><label>세부 표기 (도안 아래, 쉼표로 줄바꿈 예: PP,PE)</label><input type="text" data-k="sub" value="${esc(el.sub || '')}"><label>세부 표기 글자 크기 pt (비우면 자동 ${(el.w * 0.15 * 72 / 25.4).toFixed(1)}pt)</label><input type="number" data-k="subPt" step="0.5" min="0" value="${el.subPt > 0 ? el.subPt : ''}" placeholder="자동">` + num('w', el.w, '크기 mm') + `<label>색</label>${sw('fill', el.fill || 'black')}<p class="note">환경부 공식 분리배출 표시 도안이에요. 기본 검정 K100%로 찍혀요.</p>`;
+  if (el.type === 'recycle') h += `<label>재질</label><select data-k="material">${matOpts(Engine.recKey(el.material, '', BRAND) || el.material)}</select><label>세부 표기 (도안 아래, 쉼표로 줄바꿈 예: PP,PE)</label><input type="text" data-k="sub" value="${esc(el.sub || '')}"><label>세부 표기 글자 크기 pt (비우면 자동 ${(el.w * 0.15 * 72 / 25.4).toFixed(1)}pt)</label><input type="number" data-k="subPt" step="0.5" min="0" value="${el.subPt > 0 ? el.subPt : ''}" placeholder="자동">` + num('w', el.w, '크기 mm') + `<label>색</label>${sw('fill', el.fill || 'black')}<label>도안 밑에 넣을 글</label><div class="recNotes">${recNoteBtns()}</div><p class="note">환경부 공식 분리배출 표시 도안이에요. 기본 검정 K100%로 찍혀요.</p>`;
   if (el.type === 'vec') h += num('w', el.w, '너비 mm') + `<p class="note">${esc(el.label || '')} EPS · 벡터로 들어가요.</p>`;
   if (el.type === 'image') h += num('w', el.w, '너비 mm') + `<p class="note">${esc(el.label || '')} 파일 · 비율은 유지돼요. PDF·AI 파일은 인쇄용 PDF에 벡터 그대로 들어가요.</p>`;
   if (el.type === 'rect' || el.type === 'box') h += num('w', el.w, '너비 mm') + num('h', el.h, '높이 mm');
@@ -1256,6 +1268,7 @@ function inspector() {
   h += `<div class="row" style="margin-top:12px"><button class="btn alt" data-act="front">맨 앞으로</button><button class="btn alt" data-act="back">맨 뒤로</button></div><div class="row" style="margin-top:6px">${el.lock ? '' : '<button class="btn alt" data-act="dup">복제</button><button class="btn alt" data-act="del">삭제</button>'}</div>`
     + `<div class="row" style="margin-top:6px">${el.ulock ? '<button class="btn alt" data-act="unlock">잠금 풀기</button>' : el.lock ? '' : '<button class="btn alt" data-act="lock">잠그기</button>'}${el.lock && !el.ulock ? '' : '<button class="btn alt" data-act="hide">숨기기</button>'}${el.grp ? '<button class="btn alt" data-act="ungroup">그룹 풀기</button>' : ''}</div>`;
   box.innerHTML = h;
+  bindRecNotes(box);
   box.querySelectorAll('[data-k]').forEach(inp => {
     if (inp.classList.contains('sw')) { inp.querySelectorAll('button').forEach(b => b.onclick = () => { snap(); setK(el, inp.dataset.k, b.dataset.v); render(); inspector(); save(); }); return; }
     const ev = inp.tagName === 'TEXTAREA' || inp.type === 'text' ? 'input' : 'change';
@@ -1435,6 +1448,10 @@ function preflight() {
   const rec = vis.filter(e => e.role === 'recycle');
   if (!rec.length) c.recOff && c.recycle === false ? add('info', '슬라이드에 적힌 대로 분리배출 표시를 넣지 않았어요') : add('warn', '분리배출 표시가 없어요');
   else if (rec.some(e => e.type === 'recycle' && !Engine.recKey(e.material, e.sub, BRAND))) add('warn', '분리배출 재질을 공식 목록에서 골라 주세요', rec.filter(e => e.type === 'recycle'));
+  // 슬라이드 메모에 있는데 고르지 않은 글
+  const memoKey = (c.recMemo || []).join('\n'), recT = rec.filter(e => e.type === 'recycle').map(e => [e.sub || '', ...(e.notes || [])].join(',')).join(',').replace(/\s/g, '');
+  const noNote = rec.some(e => e.type === 'recycle') && c.recMemoOk !== memoKey ? (c.recMemo || []).filter(q => !recT.includes(q.replace(/\s/g, ''))) : [];
+  if (noNote.length) add('warn', `슬라이드의 분리배출 메모에 있는 글을 도안 밑에 넣지 않았어요: ${noNote.map(q => `‘${q}’`).join(', ')}`, rec, { label: '넣기', run: () => putRecNotes([...(S.copy.recNotes || []), ...noNote]), alt: { label: '안 넣어도 돼요', run: () => { S.copy.recMemoOk = memoKey; } } });
   // 팬톤
   if (!vis.some(e => e.role === 'chip')) add('err', `팬톤 표기(${spotKeys().map(k => BRAND.colors[k].spot.replace(/^PANTONE\s*/, '').replace(/\s+/g, '')).join('·')})가 없어요`);
   // 안전 영역
@@ -1473,8 +1490,8 @@ function openPF() {
 }
 function showPF() {
   const list = preflight(), box = $('pfList'), ic = { err: '●', warn: '▲', info: 'i', ok: '✓' };
-  box.innerHTML = list.map((i, k) => `<div class="pfrow"><button class="pfi ${i.lv}" data-k="${k}"${i.ids.length ? '' : ' disabled'}><span>${ic[i.lv]}</span>${esc(i.msg)}</button>${i.fix ? `<button class="pffix" data-f="${k}">${esc(i.fix.label)}</button>` : ''}</div>`).join('');
-  box.querySelectorAll('.pffix').forEach(b => b.onclick = () => { snap(); list[+b.dataset.f].fix.run(); render(); inspector(); save(); toast('맞췄어요 (되돌리기: ↶)'); openPF(); });
+  box.innerHTML = list.map((i, k) => `<div class="pfrow"><button class="pfi ${i.lv}" data-k="${k}"${i.ids.length ? '' : ' disabled'}><span>${ic[i.lv]}</span>${esc(i.msg)}</button>${i.fix ? `<button class="pffix" data-f="${k}">${esc(i.fix.label)}</button>` : ''}${i.fix && i.fix.alt ? `<button class="pffix alt" data-f="${k}" data-alt="1">${esc(i.fix.alt.label)}</button>` : ''}</div>`).join('');
+  box.querySelectorAll('.pffix').forEach(b => b.onclick = () => { const els0 = JSON.stringify(S.els), was = { ...S.copy }, f = list[+b.dataset.f].fix; snap(); (b.dataset.alt ? f.alt : f).run(); if (f.alt) { S.undo.pop(); snapCopy(els0, was); } render(); inspector(); save(); toast('맞췄어요 (되돌리기: ↶)'); openPF(); });
   box.querySelectorAll('.pfi').forEach(b => b.onclick = () => { const i = list[+b.dataset.k]; if (i.ids.length) { setSel(i.ids.filter(id => S.els.some(e => e.id === id && !e.lock))); drawSel(); inspector(); } });
   $('pf').classList.add('on'); updPFBadge(list);
 }
@@ -1698,7 +1715,7 @@ $('bOpen').onclick = () => { const i = document.createElement('input'); i.type =
 function project() { return { v: 2, lay: !!S.lay, brand: S.brand || 'akeiby', safeOv: S.safeOv || null, url: ($('slUrl') || {}).value || '', lkNo: ($('lkNo') || {}).value || '', file: S.file ? { name: S.file.name, b64: b64(S.file.bytes) } : null, copy: S.copy, spot: S.spot, marks: S.marks, live: S.live, op: S.op, glueBlank: S.glueBlank, rev: S.rev || 0, els: S.els, roles: S.a ? S.a.cols.map(c => c.role) : null, dim: S.a ? [S.a.W, S.a.D, S.a.H, S.a.cols.length] : null }; }
 async function loadProject(p) {
   useBrand(p.brand || 'akeiby'); S.safeOv = p.safeOv || null; S.lay = !!p.lay;
-  S.copy = Object.assign(S.copy, { srcId: '', barWhy: '', markWhy: '', enWhy: '', recOff: false, qtyAll: null, offBox: null, left: null, leftOk: '' }, p.copy || {}); S.spot = true; /* 아케이바이 블루는 항상 별색(PANTONE 2736 C) */ S.marks = p.marks !== false; S.live = p.live !== false; S.op = p.op !== false; S.glueBlank = !!p.glueBlank; S.rev = p.rev || 0; copyToForm();
+  S.copy = Object.assign(S.copy, { srcId: '', barWhy: '', markWhy: '', enWhy: '', recOff: false, qtyAll: null, offBox: null, left: null, leftOk: '', recNotes: [], recMemo: null, recMemoOk: '' }, p.copy || {}); S.spot = true; /* 아케이바이 블루는 항상 별색(PANTONE 2736 C) */ S.marks = p.marks !== false; S.live = p.live !== false; S.op = p.op !== false; S.glueBlank = !!p.glueBlank; S.rev = p.rev || 0; copyToForm();
   if ($('slUrl')) { $('slUrl').value = p.url || ''; $('lkNo').value = p.lkNo || ''; }
   S.els = p.els || [];
   let redo = false;

@@ -218,6 +218,11 @@
   const HEAD_RE = /^(부착\s*방법|사용\s*방법|설치\s*방법|사용\s*(시|할\s*때의?)\s*주의\s*사항|주의\s*사항|제품\s*정보|제품\s*특징|세탁.*주의사항|세척.*방법|보관\s*방법|구성품?)$/;
   // product names on the box carry no brand word: '아케이바이 욕실 선반' -> '욕실 선반', 'Akeiby Adhesive …' -> 'Adhesive …'
   function stripBrand(s) { return String(s || '').replace(/^\s*(아케이\s*바이|akei\s*by)\s*[+·:\-]?\s*/i, '').trim(); }
+  // 분리배출 도안 밑에 적는 글: 라벨:종이, 뚜껑:PP 같은 '부위:재질'과 재활용 등급
+  const recNote = l => { const t = String(l || '').replace(/\*\*/g, '').trim(); let m;
+    if ((m = /^재활용\s*(최우수|우수|보통|어려움)$/.exec(t))) return '재활용 ' + m[1];
+    if ((m = /^(라벨|뚜껑|마개|본체|몸체|펌프|캡|포장)\s*[:：]\s*([가-힣A-Za-z]{1,10})$/.exec(t))) return m[1] + ':' + m[2];
+    return ''; };
   // 디자이너에게 남긴 메모나 분리배출 재질처럼 상자 문안이 아닌 줄
   const MEMO_RE = /^[-·*※\s]*(분리\s*배출|재활용\s*(마크|어려움|우수|보통|최우수)|(비닐류?|플라스틱|종이팩?|캔류?|유리|(무색\s*)?페트|식품용)\s*마크|(뒷면\s*)?라벨|바코드|akei\.shop$|디자이너|아웃박스|도면|(PP|PE|PET|HDPE|LDPE|PS|OTHER)$|((무색\s*)?페트|플라스틱|비닐류?|캔류|유리|종이|일반팩|종이팩|멸균팩)$|\d+$)/i;
   const ASK_RE = /(마크|로고|라벨|바코드|이미지|볼드|굵게|문구).*(추가|넣어|빼|수정|교체|변경|처리).*(주세|부탁)/i;   // 디자이너에게 하는 부탁
@@ -319,6 +324,10 @@
       if (m) { const t = m[1], k = /(무색\s*페트|일반팩|종이팩|멸균팩|플라스틱|비닐류|캔류|유리|종이)/.exec(t), sub = /(바이오\s*)?(PET|HDPE|LDPE|PP|PS|OTHER)\b/i.exec(t);
         if (k) { res.material = k[1].replace(/\s+/g, ''); res.materialSub = sub ? (sub[1] ? '바이오' : '') + sub[2].toUpperCase() : (/철/.test(t) ? '철' : /알루?미늄/.test(t) ? '알미늄' : ''); } } }
     const left = [];   // 슬라이드에 있지만 상자에 넣지 않은 글 (검수에서 알림)
+    // 분리배출 메모에 적힌 표시 글 (라벨:종이, 재활용 어려움). 상자에 넣을지는 디자이너가 고름
+    { const m = /분리\s*배출\s*표기(?!\s*없)([\s\S]{0,120})/.exec(all), t = m ? m[1].split(/<\s*(?:앞면|뒷면)/)[0] : '', n = [];
+      for (const l of t.split(/[\n\u000b]/)) { const q = recNote(l); if (q && !n.includes(q)) n.push(q); }
+      if (n.length && res.recycle) res.recMemo = n; }
     if (back) {
       const out = []; let blank = 0, shop = false, tail = false;
       // 슬라이드에서 굵게 한 글자는 **…** 로 같이 가져옴 (btext). 제목과 [항목 이름]은 원래 굵게 나오니 표시를 뺌
@@ -329,7 +338,7 @@
         // akei.shop 아래는 보통 분리배출·라벨 메모라 넣지 않지만, 제목이나 [항목]이 다시 나오면 상자에 들어갈 문안임
         if (tail && (HEAD_RE.test(t.replace(/\s+/g, ' ')) || FIELD_RE.test(t))) tail = false;
         else if (/^[-·*※\s]*분리\s*배출\s*표기/.test(t) || shop && (MEMO_RE.test(t) || ASK_RE.test(t) || /^\[/.test(t) && !FIELD_RE.test(t))) tail = true;   // 문안 뒤에 나온 메모. 분리배출표기는 akei.shop이 없는 슬라이드에서도 메모
-        if (tail) { if (!MEMO_RE.test(t)) left.push(t); continue; }
+        if (tail) { if (!MEMO_RE.test(t) && !recNote(t)) left.push(t); continue; }
         if (blank && out.length) out.push('');
         blank = 0;
         if (HEAD_RE.test(t.replace(/\s+/g, ' '))) out.push('## ' + t);
@@ -725,6 +734,7 @@
           const b = recBox(el, brand), g = recFit(el, M), all = [];
           for (const part of M.cmds) { let c = xform(part.cmds, (x, y) => [g.x + x * g.k, g.y + y * g.k]); if (rot) c = xform(c, rotAbout(b.x + b.w / 2, b.y + b.h / 2, rot)); add(c, el.fill || 'black', part.eo); }
           g.lines.forEach((ln, i) => { const lw = runWidth('pt-b', ln, g.ts, 0), t = runCmds('pt-b', ln, b.x + b.w / 2 - lw / 2, g.y + g.h + g.ts * 1.25 * (i + 1) - g.ts * 0.18, g.ts, 0).cmds; add(rot ? xform(t, rotAbout(b.x + b.w / 2, b.y + b.h / 2, rot)) : t, el.fill || 'black', false); });
+          g.note.n.forEach((ln, i) => { const N = g.note, lw = runWidth('pt-b', ln, N.ts, 0), t = runCmds('pt-b', ln, b.x + b.w / 2 - lw / 2, g.y + g.h + g.lh + N.ts * 0.2 + N.ts * 1.25 * (i + 1) - N.ts * 0.25, N.ts, 0).cmds; add(rot ? xform(t, rotAbout(b.x + b.w / 2, b.y + b.h / 2, rot)) : t, el.fill || 'black', false); });
         }
         else { const b = recBox(el, brand), c = recycleMark(el); add(rot ? xform(c, rotAbout(b.x + b.w / 2, b.y + b.h / 2, rot)) : c, el.fill || 'black', false); } }
     } else if (el.type === 'food') {   // 식품용 마크 (공식 도안을 벡터로 옮긴 것)
@@ -783,16 +793,19 @@
   // 공식 도안 자리: 폭 w, 높이 1.2w 칸 안에 비율 유지, 아래쪽 맞춤
   // 세부 표기(el.sub)는 도안 아래에. 쉼표로 나누면 여러 줄 (예: PP,PE → PP / PE)
   const subLines = s => String(s || '').split(/[,，\n]/).map(t => t.trim()).filter(Boolean);
+  // 표시 글(el.notes)은 그 아래에. 도안 크기는 그대로 두고 도안이 글 높이만큼 위로 올라감 (아래 끝은 그대로)
+  const noteFit = el => { const n = el.notes || []; if (!n.length) return { n, ts: 0, h: 0, sw: 0 }; const ts = el.subPt > 0 ? el.subPt * 25.4 / 72 : Math.max(el.w * 0.15, 4 * 25.4 / 72); return { n, ts, h: n.length * ts * 1.25 + ts * 0.2, sw: Math.max(...n.map(t => runWidth('pt-b', t, ts, 0))) }; };
   function recFit(el, M) {
-    const lines = subLines(el.sub), ts = lines.length ? (el.subPt > 0 ? el.subPt * 25.4 / 72 : el.w * 0.15) : 0, sw = Math.max(0, ...lines.map(t => runWidth('pt-b', t, ts, 0))), lh = lines.length * ts * 1.25;
+    const lines = subLines(el.sub), ts = lines.length ? (el.subPt > 0 ? el.subPt * 25.4 / 72 : el.w * 0.15) : 0, sw = Math.max(0, ...lines.map(t => runWidth('pt-b', t, ts, 0))), lh = lines.length * ts * 1.25, note = noteFit(el);
     const k = Math.min(el.w / M.w, (el.w * 1.2 - lh) / M.h), w = M.w * k, h = M.h * k;
-    return { k, w, h, x: el.x + (el.w - w) / 2, y: el.y + el.w - lh - h, ts, sw, lh, lines };
+    return { k, w, h, x: el.x + (el.w - w) / 2, y: el.y + el.w - note.h - lh - h, ts, sw, lh, lines, note };
   }
-  function recBox(el, brand) {
+  // sym: 표시 글을 뺀 도안과 세부 표기만의 자리 (식품용 마크를 도안과 나란히 맞출 때)
+  function recBox(el, brand, sym) {
     const M = brand && recOfficial(el, brand);
     if (!M) return { x: el.x, y: el.y - el.w * 0.2, w: el.w, h: el.w * 1.2 };
-    const g = recFit(el, M), w = Math.max(g.w, g.sw);
-    return { x: el.x + (el.w - w) / 2, y: g.y, w, h: g.h + g.lh };
+    const g = recFit(el, M), w = Math.max(g.w, g.sw, sym ? 0 : g.note.sw);
+    return { x: el.x + (el.w - w) / 2, y: g.y, w, h: g.h + g.lh + (sym ? 0 : g.note.h) };
   }
   function recycleMark(el) {
     const w = el.w, cx = el.x + w / 2, cy = el.y + w / 2, R = w * 0.47, t = w * 0.085, cmds = [];
@@ -830,7 +843,7 @@
   /* ---------------- template: AKEIBY_아케이라인_단상자_시안1 (reference file) ---------------- */
   // 식품용 마크: 분리배출 마크와 같은 높이로, 그 왼쪽(분리배출이 없으면 그 자리)에
   function foodMark(brand, rx, ry, rw, rec) {
-    const rb = rec ? recBox(rec, brand) : { x: rx, y: ry - rw * 0.2, w: rw, h: rw * 1.2 };
+    const rb = rec ? { ...recBox(rec, brand, true), x: recBox(rec, brand).x } : { x: rx, y: ry - rw * 0.2, w: rw, h: rw * 1.2 };
     const h = Math.max(rb.h, rw * 0.9), w = h * brand.food.w / brand.food.h, gap = rw * 0.18;
     return { id: id(), blk: 'K-foot', type: 'food', role: 'food', x: rec ? rb.x - gap - w : rb.x + rb.w - w, y: rb.y + rb.h - h, w, h, fill: 'black' };
   }
@@ -995,7 +1008,7 @@
         // 문안 4.5pt: 뒷면에서 넘치면 왼쪽 옆면(흰 글자)으로 이어짐
         const more = L ? [{ dx: L.x0 + SM.h - x, dy: top + SM.v - fy, w: L.x1 - L.x0 - 2 * SM.h, h: H - 2 * SM.v, fill: 'white' }] : [];
         E.push({ id: id(), blk: 'K-head', type: 'flow', x, y: fy, w: zw, h: Math.max(5, ry - 3 - fy), cols: 1, gutter: 6, wrap: true, auto: false, size: 4.5 * PTMM, maxSize: 4.5 * PTMM, minSize: 4.5 * PTMM, floor: 4.5 * PTMM, lh: 1.32, more, fill: 'navy', text: copy.back || '', bind: 'back' });
-        if (copy.recycle !== false) E.push({ id: id(), blk: 'K-foot', type: 'recycle', role: 'recycle', material: copy.material || '종이', sub: copy.materialSub || '', subPt: copy.materialSubPt || 0, x: K.x1 - m - rw, y: ry, w: rw, fill: 'black' });
+        if (copy.recycle !== false) E.push({ id: id(), blk: 'K-foot', type: 'recycle', role: 'recycle', material: copy.material || '종이', sub: copy.materialSub || '', subPt: copy.materialSubPt || 0, notes: (copy.recNotes || []).slice(), x: K.x1 - m - rw, y: ry, w: rw, fill: 'black' });
         if (copy.food) E.push(foodMark(brand, K.x1 - m - rw, ry, rw, E.find(q => q.role === 'recycle')));
       } else {
       const bar = { id: id(), blk: 'K-foot', type: 'barcode', role: 'barcode', code: copy.barcode || '', x, y: 0, scale: 0.9 };
@@ -1021,7 +1034,7 @@
       const KF = { id: id(), blk: 'K-head', type: 'flow', x, y: fy, w: zw, h: Math.max(5, bot - mv - fy), cols: a.W > 130 ? 2 : 1, gutter: 6, wrap: true, auto: false, size: 6 * PTMM, maxSize: Math.min(3.4, 2.8 * Math.max(1, s * 0.8)), minSize: 6 * PTMM, fill: 'navy', text: copy.back || '', bind: 'back' };
       E.push(KF);
       E.push(bar);
-      if (copy.recycle !== false) E.push({ id: id(), blk: 'K-foot', type: 'recycle', role: 'recycle', material: copy.material || '종이', sub: copy.materialSub || '', subPt: copy.materialSubPt || 0, x: K.x1 - m - rw, y: ry, w: rw, fill: 'black' });
+      if (copy.recycle !== false) E.push({ id: id(), blk: 'K-foot', type: 'recycle', role: 'recycle', material: copy.material || '종이', sub: copy.materialSub || '', subPt: copy.materialSubPt || 0, notes: (copy.recNotes || []).slice(), x: K.x1 - m - rw, y: ry, w: rw, fill: 'black' });
       if (copy.food) E.push(foodMark(brand, K.x1 - m - rw, ry, rw, E.find(q => q.role === 'recycle')));
       KF.avoid = flowAvoid(KF, E, brand, SM.k);
       // 바코드 옆까지 채워도 다 안 들어가면: 옆면(로고·제품명과 아이콘 사이)으로 흰 글자로 이어서 씀
@@ -1126,7 +1139,7 @@
       if (25.93 * bar.scale > z.h) bar.hk = Math.max(0.35, (z.h / bar.scale - 3.08) / 22.85);
       prims(bar, brand); const bb = elBox(bar, brand); bar.x = z.x1 - bb.w; bar.y = z.y1 - bb.h; E.push(bar);
       let right = bar.x - 3; const rw = Math.max(8, Math.min(15, z.h * 0.5));
-      if (copy.recycle !== false) { const rec = { id: id(), blk: 'K-foot', type: 'recycle', role: 'recycle', material: copy.material || '종이', sub: copy.materialSub || '', subPt: copy.materialSubPt || 0, x: right - rw, y: z.y1 - rw, w: rw, fill: 'black' }; E.push(rec); right -= rw; if (copy.food) { const fm = foodMark(brand, rec.x, rec.y, rw, rec); E.push(fm); right = Math.min(right, elBox(fm, brand).x); } right -= 3; }
+      if (copy.recycle !== false) { const rec = { id: id(), blk: 'K-foot', type: 'recycle', role: 'recycle', material: copy.material || '종이', sub: copy.materialSub || '', subPt: copy.materialSubPt || 0, notes: (copy.recNotes || []).slice(), x: right - rw, y: z.y1 - rw, w: rw, fill: 'black' }; E.push(rec); right -= rw; if (copy.food) { const fm = foodMark(brand, rec.x, rec.y, rw, rec); E.push(fm); right = Math.min(right, elBox(fm, brand).x); } right -= 3; }
       else if (copy.food) { const fm = foodMark(brand, right - rw, z.y1 - rw, rw, null); E.push(fm); right = elBox(fm, brand).x - 3; }
       const x = z.x0 + Math.max(lw, b.w) + g, w = Math.max(20, right - x), gutter = 5;
       const KF = { id: id(), blk: 'K-body', type: 'flow', x, y: z.y0, w, h: z.h, cols: Math.max(1, Math.round((w + gutter) / 65)), gutter, balance: false, wrap: true, auto: false, size: pt(6), maxSize: pt(6), minSize: pt(5), floor: pt(5), fill: 'navy', text: copy.back || '', bind: 'back' };
@@ -1220,7 +1233,7 @@
       bar.x = vx + bh / 2 - bw / 2; bar.y = vy + bw / 2 - bh / 2;
       E.push(bar);
       const csLines = cs.length ? cs : CS_DEFAULT;
-      const rw = Math.max(7, Math.min(20, 13 * sd)), markH = (copy.recycle !== false || copy.food) ? rw * 1.25 + 6 * sd : 0;
+      const rw = Math.max(7, Math.min(20, 13 * sd)), markH = (copy.recycle !== false || copy.food) ? rw * 1.25 + 6 * sd + (copy.recycle !== false ? noteFit({ w: rw, subPt: copy.materialSubPt || 0, notes: copy.recNotes }).h : 0) : 0;
       const t = { id: id(), blk: 'A-foot', type: 'text', role: 'cs', x: 0, y: 0, size: 9.8 * PT2 * sd, lh: 1.33, font: 'pt-m', track: 0, fill: 'black', text: csLines.join('\n'), rot: 90 };
       prims(t, brand);
       const gap = 5 * sd, minTs = 4.5 * PT2;
@@ -1240,13 +1253,13 @@
         mx = kx1 - rw - fw0;
       }
       if (copy.recycle !== false) {
-        const rec = { id: id(), blk: onBack ? 'K-foot' : 'A-mark', type: 'recycle', role: 'recycle', material: copy.material || '종이', sub: copy.materialSub || '', subPt: copy.materialSubPt || 0, x: mx, y: 0, w: rw, fill: 'black' };
+        const rec = { id: id(), blk: onBack ? 'K-foot' : 'A-mark', type: 'recycle', role: 'recycle', material: copy.material || '종이', sub: copy.materialSub || '', subPt: copy.materialSubPt || 0, notes: (copy.recNotes || []).slice(), x: mx, y: 0, w: rw, fill: 'black' };
         const rb = recBox(rec, brand); rec.y += mBottom - (rb.y + rb.h); E.push(rec);
       }
       if (copy.food) {
-        const rec = E.find(q => q.role === 'recycle'), rb = rec ? recBox(rec, brand) : null;
-        const h = rb ? rb.h : rw * 1.2, w = h * brand.food.w / brand.food.h;
-        E.push({ id: id(), blk: onBack ? 'K-foot' : 'A-mark', type: 'food', role: 'food', x: rb ? rb.x + rb.w + rw * 0.18 : mx, y: mBottom - h, w, h, fill: 'black' });
+        const rec = E.find(q => q.role === 'recycle'), rb = rec ? recBox(rec, brand) : null, rs = rec ? recBox(rec, brand, true) : null;
+        const h = rs ? rs.h : rw * 1.2, w = h * brand.food.w / brand.food.h;
+        E.push({ id: id(), blk: onBack ? 'K-foot' : 'A-mark', type: 'food', role: 'food', x: rb ? rb.x + rb.w + rw * 0.18 : mx, y: rs ? rs.y : mBottom - h, w, h, fill: 'black' });
       }
       // 마크가 뒷면으로 오면 뒷면 문안 칸을 그 위까지로
       if (onBack && KF) { const tops = E.filter(q => q.blk === 'K-foot' && (q.role === 'recycle' || q.role === 'food')).map(q => elBox(q, brand).y); if (tops.length) KF.h = Math.max(5, Math.min(...tops) - 3 * s - KF.y); }
@@ -1354,8 +1367,8 @@
       bc.hk = Math.max(0.35, Math.min(1, (H / bc.scale - 3.08) / 22.85));
       const bb = elBox(bc, brand); bc.x = SA.x1 - m - bb.w; bc.y = Math.max(SA.y0 + 1, base - bb.h); E.push(bc);
       let right = bc.x - 4 * s; const rw = Math.max(7, Math.min(18, 13 * s));
-      if (copy.recycle !== false) { const r = { id: id(), blk: 'A', type: 'recycle', role: 'recycle', material: copy.material || '종이', sub: copy.materialSub || '', subPt: copy.materialSubPt || 0, x: 0, y: 0, w: rw, fill: 'black' }, rb = recBox(r, brand); r.x += right - rb.x - rb.w; r.y += base - rb.y - rb.h; E.push(r); right -= rb.w + 2 * s; }
-      if (copy.food) { const r = E.find(q => q.role === 'recycle'), h = r ? recBox(r, brand).h : rw * 1.2, w = h * brand.food.w / brand.food.h; E.push({ id: id(), blk: 'A', type: 'food', role: 'food', x: right - w, y: base - h, w, h, fill: 'black' }); right -= w + 2 * s; }
+      if (copy.recycle !== false) { const r = { id: id(), blk: 'A', type: 'recycle', role: 'recycle', material: copy.material || '종이', sub: copy.materialSub || '', subPt: copy.materialSubPt || 0, notes: (copy.recNotes || []).slice(), x: 0, y: 0, w: rw, fill: 'black' }, rb = recBox(r, brand); r.x += right - rb.x - rb.w; r.y += base - rb.y - rb.h; E.push(r); right -= rb.w + 2 * s; }
+      if (copy.food) { const r = E.find(q => q.role === 'recycle'), rs = r ? recBox(r, brand, true) : null, h = rs ? rs.h : rw * 1.2, w = h * brand.food.w / brand.food.h; E.push({ id: id(), blk: 'A', type: 'food', role: 'food', x: right - w, y: rs ? rs.y : base - h, w, h, fill: 'black' }); right -= w + 2 * s; }
       const lines = cs.length ? cs : CS_DEFAULT, t = T({ x: SA.x0 + m, base: 0, size: pt(6.86) * s, lh: 1.603, font: 'pt-m', track: 0, fill: 'black', text: lines.join('\n'), role: 'cs', blk: 'A' });
       prims(t, brand); const room = right - 3 * s - t.x; t.size = Math.max(Math.min(t.size, pt(4.5)), t.size * Math.min(1, room / t._w)); prims(t, brand);
       t.y = base - t._h + t.size * (t.lh - 0.88 - 0.12); E.push(t);
@@ -1534,6 +1547,6 @@
     return await doc.save();
   }
 
-  const api = { withShop, cleanLabel, lintCopy, oddCaps, flowTrack, CS_DEFAULT, splitCS, flowAvoid, toggleBold, textLines, recKey, safe, topFlapZone, stripBrand, stack, ean13, pantoneChip, parseD, toD, xform, rectCmds, bboxOf, setFonts, runWidth, runCmds, wrapRuns, parseSlide, normQty, flowBlocks, flowLayout, fitFlow, prims, elBox, buildTemplate, exportPDF, PT };
+  const api = { withShop, cleanLabel, recBox, lintCopy, oddCaps, flowTrack, CS_DEFAULT, splitCS, flowAvoid, toggleBold, textLines, recKey, safe, topFlapZone, stripBrand, stack, ean13, pantoneChip, parseD, toD, xform, rectCmds, bboxOf, setFonts, runWidth, runCmds, wrapRuns, parseSlide, normQty, flowBlocks, flowLayout, fitFlow, prims, elBox, buildTemplate, exportPDF, PT };
   if (typeof module !== 'undefined') module.exports = api; else root.Engine = api;
 })(this);
