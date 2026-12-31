@@ -894,6 +894,8 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
   const HEAD_RE = /^(부착\s*방법|사용\s*방법|설치\s*방법|사용\s*(시|할\s*때의?)\s*주의\s*사항|주의\s*사항|제품\s*정보|제품\s*특징|세탁.*주의사항|세척.*방법|보관\s*방법|구성품?)$/;
   // product names on the box carry no brand word: '아케이바이 욕실 선반' -> '욕실 선반', 'Akeiby Adhesive …' -> 'Adhesive …'
   function stripBrand(s) { return String(s || '').replace(/^\s*(아케이\s*바이|akei\s*by)\s*[+·:\-]?\s*/i, '').trim(); }
+  // 디자이너에게 남긴 메모나 분리배출 재질처럼 상자 문안이 아닌 줄
+  const MEMO_RE = /분리\s*배출|재활용|마크|^[-·\s]*(뒷면\s*)?라벨|^바코드|^akei\.shop$|디자이너|아웃박스|도면|^(PP|PE|PET|HDPE|LDPE|PS|OTHER)$|^(무색\s*페트|플라스틱|비닐류?|캔류|유리|종이|일반팩|종이팩|멸균팩)$|^\d+$/i;
   function cleanLines(t) { return t.replace(/\u000b/g, '\n').split('\n').map(s => s.replace(/\s+$/, '')); }
   // 줄 맨 앞 [항목 이름]은 원래 굵게 나오므로 이름 안팎의 굵은 표시(**)를 뺌. [**제품명**] 값 → [제품명] 값
   // 그대로 두면 ** 글자가 상자에 인쇄됨. 값에 있던 굵은 표시는 유지
@@ -985,17 +987,21 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
     { const m = /분리\s*배출\s*표기([\s\S]{0,120})/.exec(all);
       if (m) { const t = m[1], k = /(무색\s*페트|일반팩|종이팩|멸균팩|플라스틱|비닐류|캔류|유리|종이)/.exec(t), sub = /(바이오\s*)?(PET|HDPE|LDPE|PP|PS|OTHER)\b/i.exec(t);
         if (k) { res.material = k[1].replace(/\s+/g, ''); res.materialSub = sub ? (sub[1] ? '바이오' : '') + sub[2].toUpperCase() : (/철/.test(t) ? '철' : /알루?미늄/.test(t) ? '알미늄' : ''); } } }
+    const left = [];   // 슬라이드에 있지만 상자에 넣지 않은 글 (검수에서 알림)
     if (back) {
-      const out = []; let blank = 0;
+      const out = []; let blank = 0, tail = false;
       // 슬라이드에서 굵게 한 글자는 **…** 로 같이 가져옴 (btext). 제목과 [항목 이름]은 원래 굵게 나오니 표시를 뺌
       for (let l of cleanLines(back.btext || back.text)) {
         const b = l.trim(), t = b.replace(/\*\*/g, '').trim();
         if (/<\s*뒷면/.test(t)) continue;
         if (!t) { blank++; continue; }
+        // akei.shop 아래는 보통 분리배출·라벨 메모라 넣지 않지만, 제목이나 [항목]이 다시 나오면 상자에 들어갈 문안임
+        if (tail && (HEAD_RE.test(t.replace(/\s+/g, ' ')) || /^\[[^\]]*\]/.test(t) && !/^\[[^\]]*요청/.test(t))) tail = false;
+        if (tail) { if (!MEMO_RE.test(t)) left.push(t); continue; }
         if (blank && out.length) out.push('');
         blank = 0;
         if (HEAD_RE.test(t.replace(/\s+/g, ' '))) out.push('## ' + t);
-        else if (/^akei\.shop$/i.test(t)) break;
+        else if (/^akei\.shop$/i.test(t)) tail = true;
         else out.push(cleanLabel(b).replace(/\*\*\s*\*\*/g, ' ').replace(/\*\*\*\*/g, ''));
       }
       res.back = out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
@@ -1006,6 +1012,8 @@ if(typeof module!=='undefined')module.exports=api;else root.Dieline=api;
     if (!res.barcode) for (const m of all.matchAll(/바코드[^\d\n]{0,12}(\d[\d \-]{6,17}\d)(?!\d)|(?<!\d)(\d[\d \-]{11,17}\d)(?!\d)/g)) { const d = (m[1] || m[2]).replace(/\D/g, ''); if (m[1] || d.length === 13) { res.barBad = d; break; } }
     res.qty = qtyOf(res.back, res.extra, res.nameKo);
     { const q = res.extra.filter(isQty); if (q.length > 1) res.qtyAll = q; }   // 앞면에 개입수가 여러 줄 (중형 10개입 / 대형 10개입)
+    left.unshift(...res.extra.filter(l => !MEMO_RE.test(l) && !isQty(l) && !(normQty(l) === res.qty && !/[\/,·]/.test(l))));
+    if (left.length) res.left = left;
     res.nameKo = stripBrand(res.nameKo); res.nameEn = stripBrand(res.nameEn);
     for (const e of els) if (e !== front && e !== back && e !== title && !/^바코드$/.test(e.text.trim())) res.notes.push(e.text.trim());
     return res;
@@ -2531,6 +2539,8 @@ function applyParsed(p, src) {
   S.copy.enWhy = p.enGuess && !(!other && was.nameEn === Engine.stripBrand(p.nameEn) && !was.enWhy) ? 'guess' : '';
   S.copy.recOff = p.recycle === false;
   S.copy.qtyAll = p.qtyAll && !(!other && !was.qtyAll && was.srcId && was.qty === p.qty) ? p.qtyAll : null;
+  // 슬라이드에 있지만 상자에 넣지 않은 글 (같은 슬라이드에서 이미 확인한 것과 같으면 다시 묻지 않음)
+  S.copy.left = p.left || null; if (other || S.copy.leftOk !== (p.left || []).join('\n')) S.copy.leftOk = '';
   S.copy.srcId = src || '';
   Object.assign(S.copy, { nameKo: Engine.stripBrand(p.nameKo), nameEn: Engine.stripBrand(p.nameEn), qty: p.qty || '', back: p.back || '', recycle: p.recycle !== false, notes: p.notes || [] });
   if (p.food) S.copy.food = true;
@@ -3588,6 +3598,10 @@ function preflight() {
   const bName = field('제품명');
   if (bName && c.nameKo && !norm(bName).includes(norm(c.nameKo)) && !norm(c.nameKo).includes(norm(bName))) add('warn', `뒷면 [제품명] ‘${bName}’이 앞면 제품명 ‘${c.nameKo}’과 달라요`, fl);
   if (c.qtyAll && c.qtyAll.length > 1) add('warn', `앞면에 개입수가 여러 개예요: ${c.qtyAll.join(', ')}. 상자에는 ‘${c.qty}’만 들어가요`, vis.filter(e => e.bind === 'qty'), { label: '이대로 둘게요', run: () => { S.copy.qtyAll = null; } });
+  // 슬라이드의 글이 알림 없이 빠지지 않게: 상자 어디에도 없는 줄만
+  const boxTxt = vis.filter(e => e.type === 'text' || e.type === 'flow').map(e => e.text || '').join('\n').replace(/\*\*/g, ''), onBox = norm(boxTxt), words = boxTxt.toLowerCase().split(/[\s\/,()\[\]]+/), leftKey = (c.left || []).join('\n');
+  const left = c.leftOk === leftKey ? [] : (c.left || []).filter(l => norm(l) && !(norm(l).length < 3 ? words.includes(norm(l)) : onBox.includes(norm(l))));
+  if (left.length) add('warn', `슬라이드에 있는데 상자에 넣지 않은 글이 있어요: ${left.slice(0, 4).map(l => `‘${l.length > 40 ? l.slice(0, 40) + '…' : l}’`).join(', ')}${left.length > 4 ? ` 외 ${left.length - 4}줄` : ''}`, [], { label: '없어도 돼요', run: () => { S.copy.leftOk = leftKey; } });
   // [구성]에 여러 가지가 적혀 있으면 앞면과 단위가 같은 첫 숫자와 비교 (펜치 1개, 단추 25세트 ↔ 25세트)
   const nums = s => [...String(s || '').matchAll(/(\d+)\s*(개|매|입|켤레|ea|pcs|p\b|세트|롤|장)/gi)].map(m => ({ n: +m[1], u: /^(개|입|ea|pcs|p)$/i.test(m[2]) ? '개' : m[2] }));
   const bQty = field('구성'), qf = nums(c.qty)[0], qbs = nums(bQty), qb = qf && (qbs.find(x => x.u === qf.u) || qbs[0]);
@@ -3894,7 +3908,7 @@ $('bOpen').onclick = () => { const i = document.createElement('input'); i.type =
 function project() { return { v: 2, lay: !!S.lay, brand: S.brand || 'akeiby', safeOv: S.safeOv || null, url: ($('slUrl') || {}).value || '', lkNo: ($('lkNo') || {}).value || '', file: S.file ? { name: S.file.name, b64: b64(S.file.bytes) } : null, copy: S.copy, spot: S.spot, marks: S.marks, live: S.live, op: S.op, glueBlank: S.glueBlank, rev: S.rev || 0, els: S.els, roles: S.a ? S.a.cols.map(c => c.role) : null, dim: S.a ? [S.a.W, S.a.D, S.a.H, S.a.cols.length] : null }; }
 async function loadProject(p) {
   useBrand(p.brand || 'akeiby'); S.safeOv = p.safeOv || null; S.lay = !!p.lay;
-  S.copy = Object.assign(S.copy, { srcId: '', barWhy: '', markWhy: '', enWhy: '', recOff: false, qtyAll: null, offBox: null }, p.copy || {}); S.spot = true; /* 아케이바이 블루는 항상 별색(PANTONE 2736 C) */ S.marks = p.marks !== false; S.live = p.live !== false; S.op = p.op !== false; S.glueBlank = !!p.glueBlank; S.rev = p.rev || 0; copyToForm();
+  S.copy = Object.assign(S.copy, { srcId: '', barWhy: '', markWhy: '', enWhy: '', recOff: false, qtyAll: null, offBox: null, left: null, leftOk: '' }, p.copy || {}); S.spot = true; /* 아케이바이 블루는 항상 별색(PANTONE 2736 C) */ S.marks = p.marks !== false; S.live = p.live !== false; S.op = p.op !== false; S.glueBlank = !!p.glueBlank; S.rev = p.rev || 0; copyToForm();
   if ($('slUrl')) { $('slUrl').value = p.url || ''; $('lkNo').value = p.lkNo || ''; }
   S.els = p.els || [];
   let redo = false;

@@ -218,6 +218,8 @@
   const HEAD_RE = /^(부착\s*방법|사용\s*방법|설치\s*방법|사용\s*(시|할\s*때의?)\s*주의\s*사항|주의\s*사항|제품\s*정보|제품\s*특징|세탁.*주의사항|세척.*방법|보관\s*방법|구성품?)$/;
   // product names on the box carry no brand word: '아케이바이 욕실 선반' -> '욕실 선반', 'Akeiby Adhesive …' -> 'Adhesive …'
   function stripBrand(s) { return String(s || '').replace(/^\s*(아케이\s*바이|akei\s*by)\s*[+·:\-]?\s*/i, '').trim(); }
+  // 디자이너에게 남긴 메모나 분리배출 재질처럼 상자 문안이 아닌 줄
+  const MEMO_RE = /분리\s*배출|재활용|마크|^[-·\s]*(뒷면\s*)?라벨|^바코드|^akei\.shop$|디자이너|아웃박스|도면|^(PP|PE|PET|HDPE|LDPE|PS|OTHER)$|^(무색\s*페트|플라스틱|비닐류?|캔류|유리|종이|일반팩|종이팩|멸균팩)$|^\d+$/i;
   function cleanLines(t) { return t.replace(/\u000b/g, '\n').split('\n').map(s => s.replace(/\s+$/, '')); }
   // 줄 맨 앞 [항목 이름]은 원래 굵게 나오므로 이름 안팎의 굵은 표시(**)를 뺌. [**제품명**] 값 → [제품명] 값
   // 그대로 두면 ** 글자가 상자에 인쇄됨. 값에 있던 굵은 표시는 유지
@@ -309,17 +311,21 @@
     { const m = /분리\s*배출\s*표기([\s\S]{0,120})/.exec(all);
       if (m) { const t = m[1], k = /(무색\s*페트|일반팩|종이팩|멸균팩|플라스틱|비닐류|캔류|유리|종이)/.exec(t), sub = /(바이오\s*)?(PET|HDPE|LDPE|PP|PS|OTHER)\b/i.exec(t);
         if (k) { res.material = k[1].replace(/\s+/g, ''); res.materialSub = sub ? (sub[1] ? '바이오' : '') + sub[2].toUpperCase() : (/철/.test(t) ? '철' : /알루?미늄/.test(t) ? '알미늄' : ''); } } }
+    const left = [];   // 슬라이드에 있지만 상자에 넣지 않은 글 (검수에서 알림)
     if (back) {
-      const out = []; let blank = 0;
+      const out = []; let blank = 0, tail = false;
       // 슬라이드에서 굵게 한 글자는 **…** 로 같이 가져옴 (btext). 제목과 [항목 이름]은 원래 굵게 나오니 표시를 뺌
       for (let l of cleanLines(back.btext || back.text)) {
         const b = l.trim(), t = b.replace(/\*\*/g, '').trim();
         if (/<\s*뒷면/.test(t)) continue;
         if (!t) { blank++; continue; }
+        // akei.shop 아래는 보통 분리배출·라벨 메모라 넣지 않지만, 제목이나 [항목]이 다시 나오면 상자에 들어갈 문안임
+        if (tail && (HEAD_RE.test(t.replace(/\s+/g, ' ')) || /^\[[^\]]*\]/.test(t) && !/^\[[^\]]*요청/.test(t))) tail = false;
+        if (tail) { if (!MEMO_RE.test(t)) left.push(t); continue; }
         if (blank && out.length) out.push('');
         blank = 0;
         if (HEAD_RE.test(t.replace(/\s+/g, ' '))) out.push('## ' + t);
-        else if (/^akei\.shop$/i.test(t)) break;
+        else if (/^akei\.shop$/i.test(t)) tail = true;
         else out.push(cleanLabel(b).replace(/\*\*\s*\*\*/g, ' ').replace(/\*\*\*\*/g, ''));
       }
       res.back = out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
@@ -330,6 +336,8 @@
     if (!res.barcode) for (const m of all.matchAll(/바코드[^\d\n]{0,12}(\d[\d \-]{6,17}\d)(?!\d)|(?<!\d)(\d[\d \-]{11,17}\d)(?!\d)/g)) { const d = (m[1] || m[2]).replace(/\D/g, ''); if (m[1] || d.length === 13) { res.barBad = d; break; } }
     res.qty = qtyOf(res.back, res.extra, res.nameKo);
     { const q = res.extra.filter(isQty); if (q.length > 1) res.qtyAll = q; }   // 앞면에 개입수가 여러 줄 (중형 10개입 / 대형 10개입)
+    left.unshift(...res.extra.filter(l => !MEMO_RE.test(l) && !isQty(l) && !(normQty(l) === res.qty && !/[\/,·]/.test(l))));
+    if (left.length) res.left = left;
     res.nameKo = stripBrand(res.nameKo); res.nameEn = stripBrand(res.nameEn);
     for (const e of els) if (e !== front && e !== back && e !== title && !/^바코드$/.test(e.text.trim())) res.notes.push(e.text.trim());
     return res;
