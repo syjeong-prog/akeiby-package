@@ -329,6 +329,8 @@ function applyParsed(p, src) {
   S.copy.enWhy = p.enGuess && !(!other && was.nameEn === Engine.stripBrand(p.nameEn) && !was.enWhy) ? 'guess' : '';
   S.copy.recOff = p.recycle === false;
   S.copy.qtyAll = p.qtyAll && !(!other && !was.qtyAll && was.srcId && was.qty === p.qty) ? p.qtyAll : null;
+  // 슬라이드에 있지만 상자에 넣지 않은 글 (같은 슬라이드에서 이미 확인한 것과 같으면 다시 묻지 않음)
+  S.copy.left = p.left || null; if (other || S.copy.leftOk !== (p.left || []).join('\n')) S.copy.leftOk = '';
   S.copy.srcId = src || '';
   Object.assign(S.copy, { nameKo: Engine.stripBrand(p.nameKo), nameEn: Engine.stripBrand(p.nameEn), qty: p.qty || '', back: p.back || '', recycle: p.recycle !== false, notes: p.notes || [] });
   if (p.food) S.copy.food = true;
@@ -1386,6 +1388,10 @@ function preflight() {
   const bName = field('제품명');
   if (bName && c.nameKo && !norm(bName).includes(norm(c.nameKo)) && !norm(c.nameKo).includes(norm(bName))) add('warn', `뒷면 [제품명] ‘${bName}’이 앞면 제품명 ‘${c.nameKo}’과 달라요`, fl);
   if (c.qtyAll && c.qtyAll.length > 1) add('warn', `앞면에 개입수가 여러 개예요: ${c.qtyAll.join(', ')}. 상자에는 ‘${c.qty}’만 들어가요`, vis.filter(e => e.bind === 'qty'), { label: '이대로 둘게요', run: () => { S.copy.qtyAll = null; } });
+  // 슬라이드의 글이 알림 없이 빠지지 않게: 상자 어디에도 없는 줄만
+  const boxTxt = vis.filter(e => e.type === 'text' || e.type === 'flow').map(e => e.text || '').join('\n').replace(/\*\*/g, ''), onBox = norm(boxTxt), words = boxTxt.toLowerCase().split(/[\s\/,()\[\]]+/), leftKey = (c.left || []).join('\n');
+  const left = c.leftOk === leftKey ? [] : (c.left || []).filter(l => norm(l) && !(norm(l).length < 3 ? words.includes(norm(l)) : onBox.includes(norm(l))));
+  if (left.length) add('warn', `슬라이드에 있는데 상자에 넣지 않은 글이 있어요: ${left.slice(0, 4).map(l => `‘${l.length > 40 ? l.slice(0, 40) + '…' : l}’`).join(', ')}${left.length > 4 ? ` 외 ${left.length - 4}줄` : ''}`, [], { label: '없어도 돼요', run: () => { S.copy.leftOk = leftKey; } });
   // [구성]에 여러 가지가 적혀 있으면 앞면과 단위가 같은 첫 숫자와 비교 (펜치 1개, 단추 25세트 ↔ 25세트)
   const nums = s => [...String(s || '').matchAll(/(\d+)\s*(개|매|입|켤레|ea|pcs|p\b|세트|롤|장)/gi)].map(m => ({ n: +m[1], u: /^(개|입|ea|pcs|p)$/i.test(m[2]) ? '개' : m[2] }));
   const bQty = field('구성'), qf = nums(c.qty)[0], qbs = nums(bQty), qb = qf && (qbs.find(x => x.u === qf.u) || qbs[0]);
@@ -1692,7 +1698,7 @@ $('bOpen').onclick = () => { const i = document.createElement('input'); i.type =
 function project() { return { v: 2, lay: !!S.lay, brand: S.brand || 'akeiby', safeOv: S.safeOv || null, url: ($('slUrl') || {}).value || '', lkNo: ($('lkNo') || {}).value || '', file: S.file ? { name: S.file.name, b64: b64(S.file.bytes) } : null, copy: S.copy, spot: S.spot, marks: S.marks, live: S.live, op: S.op, glueBlank: S.glueBlank, rev: S.rev || 0, els: S.els, roles: S.a ? S.a.cols.map(c => c.role) : null, dim: S.a ? [S.a.W, S.a.D, S.a.H, S.a.cols.length] : null }; }
 async function loadProject(p) {
   useBrand(p.brand || 'akeiby'); S.safeOv = p.safeOv || null; S.lay = !!p.lay;
-  S.copy = Object.assign(S.copy, { srcId: '', barWhy: '', markWhy: '', enWhy: '', recOff: false, qtyAll: null, offBox: null }, p.copy || {}); S.spot = true; /* 아케이바이 블루는 항상 별색(PANTONE 2736 C) */ S.marks = p.marks !== false; S.live = p.live !== false; S.op = p.op !== false; S.glueBlank = !!p.glueBlank; S.rev = p.rev || 0; copyToForm();
+  S.copy = Object.assign(S.copy, { srcId: '', barWhy: '', markWhy: '', enWhy: '', recOff: false, qtyAll: null, offBox: null, left: null, leftOk: '' }, p.copy || {}); S.spot = true; /* 아케이바이 블루는 항상 별색(PANTONE 2736 C) */ S.marks = p.marks !== false; S.live = p.live !== false; S.op = p.op !== false; S.glueBlank = !!p.glueBlank; S.rev = p.rev || 0; copyToForm();
   if ($('slUrl')) { $('slUrl').value = p.url || ''; $('lkNo').value = p.lkNo || ''; }
   S.els = p.els || [];
   let redo = false;
